@@ -24,7 +24,7 @@ module github.com/wagnerjt/okf-relate
 The Relate SDK dependency is separate from this repository's module path:
 
 ```go
-require github.com/relatedb/relate/clients/go v1.4.0
+require github.com/relatedb/relate/clients/go v1.5.0
 ```
 
 **2. Code (`main.go`):**
@@ -116,3 +116,33 @@ go run main.go
 ```
 
 This will create `graph/my_graph.rl`, a durable, single-file store containing your graph data.
+
+## Development environment
+
+Open this repository in VS Code and choose **Dev Containers: Reopen in Container**.
+The Dev Container is built on Debian 13 (Trixie), includes Go 1.27, CGO build tools,
+Make, Git, and the Relate FFI library. It is the recommended environment for this
+project because the Go SDK uses CGO.
+
+The repository exposes standard Make targets:
+
+```bash
+make setup       # download the native Relate FFI library
+make deps        # download Go dependencies
+make fmt         # format Go source
+make fmt-check   # verify Go source formatting
+make vet         # run go vet ./...
+make test        # run go test -count=1 ./...
+make build       # build bin/okf-relate
+make run         # run the application
+make start       # start alias for make run
+make check       # fmt-check, vet, and test
+make docker-build
+make docker-run
+```
+
+Alternatively, start the containerized application with Docker Compose:
+
+```bash
+docker compose up --build
+```

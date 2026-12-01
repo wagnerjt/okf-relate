@@ -1,0 +1,22 @@
+{
+  "name": "OKF Relate",
+  "build": {
+    "dockerfile": "../Containerfile",
+    "context": "..",
+    "target": "builder"
+  },
+  "workspaceFolder": "/workspaces/okf-relate",
+  "remoteEnv": {
+    "CGO_LDFLAGS": "-L/usr/local/lib",
+    "LD_LIBRARY_PATH": "/usr/local/lib"
+  },
+  "postCreateCommand": "make setup && make deps",
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go"],
+      "settings": {
+        "go.toolsManagement.autoUpdate": true
+      }
+    }
+  }
+}

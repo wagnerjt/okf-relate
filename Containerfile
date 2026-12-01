@@ -1,15 +1,20 @@
 # Stage 1: Builder
 FROM golang:1.27.4-trixie AS builder
 
-# Install necessary build tools for CGO (GCC/Clang and dependencies)
-RUN apt-get update && apt-get install -y build-essential git
+# Install build tools and download utilities used by setup/build steps.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential curl ca-certificates git make \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# IMPORTANT: Copy the Relate C library and headers here.
-# You must download the appropriate release archive (e.g., relate-ffi-x86_64-unknown-linux-gnu.tar.gz)
-# and extract librelate_ffi into this directory.
-COPY ./relate-ffi-x86_64-unknown-linux-gnu/librelate_ffi.so /usr/local/lib/
+# Download the Linux FFI library so a fresh clone can build and open the dev container.
+ARG RELATE_VERSION=v1.5.0
+RUN curl -fsSL "https://github.com/relatedb/relate/releases/download/${RELATE_VERSION}/relate-ffi-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/relate-ffi.tar.gz \
+    && mkdir -p /tmp/relate-ffi \
+    && tar -xzf /tmp/relate-ffi.tar.gz -C /tmp/relate-ffi --strip-components=1 \
+    && cp /tmp/relate-ffi/librelate_ffi.so /usr/local/lib/librelate_ffi.so
+
 # Copy the Go module files
 COPY go.mod go.sum main.go ./
 
@@ -35,10 +40,8 @@ WORKDIR /app
 # Copy the compiled binary from the builder stage
 COPY --from=builder /app/main /app/main
 
-# IMPORTANT: Copy the Relate C library and headers here.
-# You must download the appropriate release archive (e.g., relate-ffi-x86_64-unknown-linux-gnu.tar.gz)
-# and extract librelate_ffi into this directory.
-COPY ./relate-ffi-x86_64-unknown-linux-gnu/librelate_ffi.so /usr/local/lib/
+# Copy the Relate library downloaded in the builder stage.
+COPY --from=builder /usr/local/lib/librelate_ffi.so /usr/local/lib/
 
 # Set environment variables for the dynamic linker to find the library
 ENV LD_LIBRARY_PATH="/usr/local/lib"
