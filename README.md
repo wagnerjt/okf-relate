@@ -119,10 +119,12 @@ This will create `graph/my_graph.rl`, a durable, single-file store containing yo
 
 ## Development environment
 
-Open this repository in VS Code and choose **Dev Containers: Reopen in Container**.
-The Dev Container is built on Debian 13 (Trixie), includes Go 1.27, CGO build tools,
-Make, Git, and the Relate FFI library. It is the recommended environment for this
-project because the Go SDK uses CGO.
+Open this repository folder in VS Code, then choose **Dev Containers: Reopen in
+Container**. The repository is bind-mounted into `/workspaces/<folder-name>`, so
+edits in VS Code update the local checkout and remain available after the container
+is rebuilt. Once attached, open a terminal in VS Code to run Make targets. The
+container includes Go 1.27, CGO build tools, Make, Git, and the Relate FFI library.
+Using this Linux environment is recommended because the Go SDK uses CGO.
 
 The repository exposes standard Make targets:
 

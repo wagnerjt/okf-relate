@@ -5,7 +5,9 @@
     "context": "..",
     "target": "builder"
   },
-  "workspaceFolder": "/workspaces/okf-relate",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/${localWorkspaceFolderBasename},type=bind",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "remoteUser": "root",
   "remoteEnv": {
     "CGO_LDFLAGS": "-L/usr/local/lib",
     "LD_LIBRARY_PATH": "/usr/local/lib"
