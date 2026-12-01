@@ -1,0 +1,7 @@
+services:
+  relate-example:
+    build:
+      context: .
+      dockerfile: Containerfile
+    volumes:
+      - ./graph:/app/graph
