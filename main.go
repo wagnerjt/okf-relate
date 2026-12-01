@@ -1,15 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 
+	"github.com/abcubed3/okf/pkg/parser"
 	relate "github.com/relatedb/relate/clients/go"
 )
 
-func main() {
+func testGraphCreation() {
 	// 1. Define the file path for the persistent store
 	storePath := "./graph/my_graph.rl"
 
@@ -79,4 +81,13 @@ func main() {
 
 	// When db.Close() is called via defer, the changes are written to graph/my_graph.rl.
 	fmt.Printf("\nGraph successfully saved to %s. The file is now durable.\n", storePath)
+}
+
+func main() {
+	ctx := context.Background()
+	bundle, err := parser.ParseBundle(ctx, "testdata/bundles/v0_3-example")
+	if err != nil {
+		log.Fatalf("Error parsing bundle: %v", err)
+	}
+	fmt.Println("Number of concepts", len(bundle.Concepts))
 }
