@@ -11,7 +11,7 @@ provides its own header.
 To fetch the files, run this:
 
 ```sh
-export VERSION=v1.4.0
+export VERSION=v1.5.0
 curl -L https://github.com/relatedb/relate/releases/download/$VERSION/relate-ffi-x86_64-unknown-linux-gnu.tar.gz -o relate-ffi-x86_64-unknown-linux-gnu.tar.gz
 mkdir -p relate-ffi-x86_64-unknown-linux-gnu
 tar -xzf relate-ffi-x86_64-unknown-linux-gnu.tar.gz -C relate-ffi-x86_64-unknown-linux-gnu

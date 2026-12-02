@@ -1,4 +1,6 @@
-# OKF Relate Graph Example
+# OKF Relate
+
+This repository takes the Open Knowledge Format
 
 This example parses `testdata/bundles/sample` with the OKF Go parser and
 upserts its bundle and concepts into a persistent Relate graph. Concepts are

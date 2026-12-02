@@ -4,6 +4,7 @@
 # Binaries for programs and plugins
 # Relatedb deps
 relate-ffi-*
+graph/my_graph.rl.auth-*
 
 *.exe
 *.exe~
