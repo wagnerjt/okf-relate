@@ -17,13 +17,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// const (
-// 	bundlePath = "testdata/bundles/sample"
-// 	bundleID   = "sample"
-// 	graphPath  = "./graph/my_graph.rl"
-// )
-
-func Load(bundlePath string, bundleId string, graphPath string) error {
+// Export takes an OKF knowledge bundle and exports it to a relatedb-compatible format (.rl).
+// It creates a new relatedb graph file at the specified graphPath and populates it with the concepts and links from the bundle.
+// The bundleId is used to uniquely identify the bundle within the relatedb graph.
+func Export(bundlePath string, bundleId string, graphPath string) error {
 	ctx := context.Background()
 	bundle, err := parser.ParseBundle(ctx, bundlePath)
 	if err != nil {

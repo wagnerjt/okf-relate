@@ -1,14 +1,13 @@
 package cli
 
 import (
-	"context"
 	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
+	"uuid"
 
-	"github.com/abcubed3/okf/pkg/export"
 	"github.com/abcubed3/okf/pkg/parser"
+	"github.com/wagnerjt/okf-relate/internal/relatedb"
 )
 
 func printExportUsage() {
@@ -40,7 +39,8 @@ func RunExport(args []string) error {
 func runExportRelateDB(args []string) error {
 	fs := flag.NewFlagSet("export relate", flag.ContinueOnError)
 	bundlePath := fs.String("bundle", ".", "Path to the OKF knowledge bundle directory")
-	output := fs.String("output", "graph.rl", "Output path for the generated relatedb schema file")
+	bundleId := fs.String("bundle-id", uuid.New().String(), "Identifier for the OKF knowledge bundle")
+	outputPath := fs.String("output", "graph.rl", "Output path for the generated relatedb schema file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -56,25 +56,16 @@ func runExportRelateDB(args []string) error {
 		return fmt.Errorf("failed to resolve absolute path for bundle: %w", err)
 	}
 
-	b, err := parser.ParseBundle(context.Background(), absBundlePath)
-	if err != nil {
-		return fmt.Errorf("failed to parse bundle: %w", err)
-	}
-
-	bytes, err := export.ExportBundleToJSONLD(b)
-	if err != nil {
-		return fmt.Errorf("failed to export bundle to JSON-LD: %w", err)
-	}
-
-	absOutputPath, err := filepath.Abs(*output)
+	absOutputPath, err := filepath.Abs(*outputPath)
 	if err != nil {
 		return fmt.Errorf("failed to resolve absolute path for output: %w", err)
 	}
 
-	if err := os.WriteFile(absOutputPath, bytes, 0644); err != nil {
-		return fmt.Errorf("failed to write output file: %w", err)
+	err = relatedb.Export(absBundlePath, *bundleId, absOutputPath)
+	if err != nil {
+		return fmt.Errorf("failed to export bundle to RelateDB (.rl): %w", err)
 	}
 
-	fmt.Printf("Successfully exported OKF bundle to Schema.org JSON-LD at %s! 🎉\n", absOutputPath)
+	fmt.Printf("Successfully exported OKF bundle to RelateDB (.rl) at %s! 🎉\n", absOutputPath)
 	return nil
 }
