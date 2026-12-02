@@ -58,8 +58,28 @@ make docker-build
 make docker-run
 ```
 
-Alternatively, start the containerized application with Docker Compose:
+Alternatively, run the sample bundle export with Docker Compose:
 
 ```bash
 docker compose up --build
+```
+
+The container image is also an `okf-relate` CLI entrypoint. To run a different
+command, pass it after the image name:
+
+```bash
+make docker-build
+docker run --rm \
+  --mount "type=bind,source=$PWD,target=/workspace" \
+  --workdir /workspace \
+  okf-relate export relate \
+  --bundle testdata/bundles/sample \
+  --bundle-id sample \
+  --output graph/my_graph.rl
+```
+
+With Compose, override the sample export command to run another CLI command:
+
+```bash
+docker compose run --rm relate-example version
 ```

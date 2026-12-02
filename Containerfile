@@ -16,16 +16,20 @@ RUN curl -fsSL "https://github.com/relatedb/relate/releases/download/${RELATE_VE
     && cp /tmp/relate-ffi/librelate_ffi.so /usr/local/lib/librelate_ffi.so
 
 # Copy the Go module files
-COPY go.mod go.sum main.go ./
+COPY go.mod go.sum ./
 
 # Initialize module and download dependencies
 RUN go mod download
 
+# Copy the CLI sources.
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+
 # The Go module's cgo directives add -lrelate_ffi; provide the staged library path.
 ENV CGO_LDFLAGS="-L/usr/local/lib"
 
-# Build the Go module
-RUN go build -o main main.go
+# Build the CLI.
+RUN go build -o /app/okf-relate ./cmd/okf-relate
 
 # Stage 2: Runtime
 # Use a minimal image that supports the C library dependencies
@@ -37,8 +41,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgcc-s1 \
 
 WORKDIR /app
 
-# Copy the compiled binary from the builder stage
-COPY --from=builder /app/main /app/main
+# Copy the compiled CLI from the builder stage
+COPY --from=builder /app/okf-relate /usr/local/bin/okf-relate
 
 # Copy the Relate library downloaded in the builder stage.
 COPY --from=builder /usr/local/lib/librelate_ffi.so /usr/local/lib/
@@ -46,5 +50,5 @@ COPY --from=builder /usr/local/lib/librelate_ffi.so /usr/local/lib/
 # Set environment variables for the dynamic linker to find the library
 ENV LD_LIBRARY_PATH="/usr/local/lib"
 
-# Command to run the application
-CMD ["./main"]
+ENTRYPOINT ["okf-relate"]
+CMD ["help"]

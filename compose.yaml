@@ -1,7 +1,15 @@
 services:
   relate-example:
-    build:
-      context: .
-      dockerfile: Containerfile
+    image: okf-relate:latest
     volumes:
       - ./graph:/app/graph
+      - ./testdata:/app/testdata:ro
+    command:
+      - export
+      - relate
+      - --bundle
+      - /app/testdata/bundles/sample
+      - --bundle-id
+      - sample
+      - --output
+      - /app/graph/my_graph.rl
