@@ -18,7 +18,21 @@ The example stores parsed concept metadata, YAML-serialized frontmatter, and
 Markdown body. It does not yet create provenance, verification, computation,
 or asset nodes from the full model in [docs/graph-spec.md](docs/graph-spec.md).
 
-## Development environment
+## Technical Overview
+
+This repository implements the core logic for persisting Open Knowledge Format (OKF) concepts into a graph database (Relate). OKF is a vendor-neutral format that allows metadata, schemata, and computations to be represented as structured Markdown files. This project bridges the gap between unstructured documentation and graph-based knowledge representation.
+
+**Key Concepts:**
+
+*   **Knowledge Bundle:** A collection of OKF concepts.
+*   **Concept:** A single unit of knowledge (e.g., a database table, a metric, a playbook) defined by its frontmatter.
+*   **Relate Graph:** The persistent store for these concepts and their relationships.
+
+## 🚀 Hackathon Significance
+
+This project was developed as part of the relatedb Hackathon, demonstrating how AI agents can automatically harvest, model, and structure real-world data into a standardized, verifiable knowledge graph using OKF. This capability is crucial for building auditable and trustworthy AI systems, allowing agents to reason over sanctioned data sources (e.g., audited metrics or database schemas).
+
+## Development Environment
 
 Open this repository folder in VS Code, then choose **Dev Containers: Reopen in
 Container**. The repository is bind-mounted into `/workspaces/<folder-name>`, so

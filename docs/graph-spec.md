@@ -1,12 +1,17 @@
-# OKF v0.3 Graph Model
+---
+type: Specification
+title: "OKF v0.3 Graph Model Specification"
+description: "A design specification detailing how Open Knowledge Format (OKF) v0.3 bundles should be represented in a Relate graph store. It covers node labels, relationship types, constraints, and query examples."
+tags: ["design", "graph-model", "relate", "architecture"]
+status: "draft"
+generated:
+  by: "agent/okf-skill"
+  at: "2026-12-02T12:00:00Z"
 
-This document proposes a graph representation for Open Knowledge Format (OKF)
-v0.3 bundles, parsed in Go and stored/queryable with Relate. It is a design
-specification, not a migration or a report of a live database schema.
-
-The normative source is the [OKF v0.3 specification](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md).
-OKF defines a bundle as Markdown documents with YAML frontmatter; this graph
-adds queryable structure without replacing those files as the source of truth.
+verified:
+  - by: "human:wagnerjt"
+    at: "2026-12-02T12:20:00Z"
+---
 
 ## Design Use Cases
 

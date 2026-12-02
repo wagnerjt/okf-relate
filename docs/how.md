@@ -1,4 +1,19 @@
-# Running the Go example with Distroless
+---
+type: Guide
+title: Running the Go example
+description: "Instructions and Dockerfile setup for running the Relate Go example using a Distroless runtime environment."
+tags: ["end-user", "deployment", "docker", "runtime", "devops"]
+status: "draft"
+generated:
+  by: "agent/okf-skill"
+  at: "2026-12-02T12:00:00Z"
+
+verified:
+  - by: "human:wagnerjt"
+    at: "2026-12-02T12:20:00Z"
+---
+
+# Running the Go example
 
 The Relate Go client uses cgo and dynamically links `librelate_ffi.so`. The
 library in the Linux release archive requires glibc 2.38, so use a builder and
