@@ -64,6 +64,19 @@ Alternatively, run the sample bundle export with Docker Compose:
 docker compose up --build
 ```
 
+The published image is multi-platform for Linux `amd64` and `arm64`. After the
+first successful publish, pull and run it with:
+
+```bash
+docker pull ghcr.io/wagnerjt/okf-relate:latest
+docker run --rm ghcr.io/wagnerjt/okf-relate:latest version
+```
+
+Pushes to `main` publish the `main` tag; semantic version tags such as `v1.2.3`
+publish `1.2.3`, `1.2`, `1`, and `latest`.
+The CLI's `version` command reports the release version, source commit, and UTC
+image build time.
+
 The container image is also an `okf-relate` CLI entrypoint. To run a different
 command, pass it after the image name:
 
@@ -81,5 +94,5 @@ docker run --rm \
 With Compose, override the sample export command to run another CLI command:
 
 ```bash
-docker compose run --rm relate-example version
+docker compose run --build --rm relate-example version
 ```

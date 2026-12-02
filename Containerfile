@@ -9,8 +9,14 @@ RUN apt-get update \
 WORKDIR /app
 
 # Download the Linux FFI library so a fresh clone can build and open the dev container.
+ARG TARGETARCH
 ARG RELATE_VERSION=v1.5.0
-RUN curl -fsSL "https://github.com/relatedb/relate/releases/download/${RELATE_VERSION}/relate-ffi-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/relate-ffi.tar.gz \
+RUN case "${TARGETARCH}" in \
+      amd64) RELATE_TARGET="x86_64-unknown-linux-gnu" ;; \
+      arm64) RELATE_TARGET="aarch64-unknown-linux-gnu" ;; \
+      *) echo "Unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/relatedb/relate/releases/download/${RELATE_VERSION}/relate-ffi-${RELATE_TARGET}.tar.gz" -o /tmp/relate-ffi.tar.gz \
     && mkdir -p /tmp/relate-ffi \
     && tar -xzf /tmp/relate-ffi.tar.gz -C /tmp/relate-ffi --strip-components=1 \
     && cp /tmp/relate-ffi/librelate_ffi.so /usr/local/lib/librelate_ffi.so
@@ -28,8 +34,14 @@ COPY internal/ ./internal/
 # The Go module's cgo directives add -lrelate_ffi; provide the staged library path.
 ENV CGO_LDFLAGS="-L/usr/local/lib"
 
+ARG VERSION=dev
+ARG COMMIT=none
+ARG DATE=unknown
+
 # Build the CLI.
-RUN go build -o /app/okf-relate ./cmd/okf-relate
+RUN go build \
+    -ldflags="-X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.Date=${DATE}" \
+    -o /app/okf-relate ./cmd/okf-relate
 
 # Stage 2: Runtime
 # Use a minimal image that supports the C library dependencies
