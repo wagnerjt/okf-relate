@@ -1,10 +1,9 @@
-package main
+package relatedb
 
 import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"path"
@@ -18,19 +17,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const (
-	bundlePath = "testdata/bundles/sample"
-	bundleID   = "sample"
-	graphPath  = "./graph/my_graph.rl"
-)
+// const (
+// 	bundlePath = "testdata/bundles/sample"
+// 	bundleID   = "sample"
+// 	graphPath  = "./graph/my_graph.rl"
+// )
 
-func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func run() error {
+func Load(bundlePath string, bundleId string, graphPath string) error {
 	ctx := context.Background()
 	bundle, err := parser.ParseBundle(ctx, bundlePath)
 	if err != nil {
@@ -52,8 +45,8 @@ func run() error {
 	}
 	defer conn.Close()
 
-	if err := createBundleGraph(conn, bundle, bundleID); err != nil {
-		return fmt.Errorf("create graph for bundle %q: %w", bundleID, err)
+	if err := createBundleGraph(conn, bundle, bundleId); err != nil {
+		return fmt.Errorf("create graph for bundle %q: %w", bundleId, err)
 	}
 	fmt.Printf("Loaded %d concepts from %s into %s\n", len(bundle.Concepts), bundlePath, graphPath)
 	return nil

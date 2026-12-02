@@ -1,4 +1,4 @@
-package main
+package relatedb
 
 import (
 	"context"
@@ -9,6 +9,12 @@ import (
 	okfbundle "github.com/abcubed3/okf/pkg/bundle"
 	"github.com/abcubed3/okf/pkg/parser"
 	relate "github.com/relatedb/relate/clients/go"
+)
+
+const (
+	bundlePath = "../../testdata/bundles/sample"
+	bundleID   = "sample"
+	graphPath  = "../../graph/my_graph.rl"
 )
 
 func TestConceptProperties(t *testing.T) {

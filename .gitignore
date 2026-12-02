@@ -5,6 +5,7 @@
 # Relatedb deps
 relate-ffi-*
 graph/my_graph.rl.auth-*
+.vscode/mcp.json
 
 *.exe
 *.exe~
