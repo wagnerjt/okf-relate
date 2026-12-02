@@ -2,92 +2,215 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
+	"strings"
 
+	okfbundle "github.com/abcubed3/okf/pkg/bundle"
 	"github.com/abcubed3/okf/pkg/parser"
 	relate "github.com/relatedb/relate/clients/go"
+	"gopkg.in/yaml.v3"
 )
 
-func testGraphCreation() {
-	// 1. Define the file path for the persistent store
-	storePath := "./graph/my_graph.rl"
+const (
+	bundlePath = "testdata/bundles/sample"
+	bundleID   = "sample"
+	graphPath  = "./graph/my_graph.rl"
+)
 
-	if err := os.MkdirAll(filepath.Dir(storePath), 0o755); err != nil {
-		log.Fatalf("Error creating store directory: %v", err)
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
 	}
+}
 
-	// 2. Open the store, pointing to the file path.
-	// If the file doesn't exist, relate.Open() will create it.
-	db, err := relate.Open(storePath)
+func run() error {
+	ctx := context.Background()
+	bundle, err := parser.ParseBundle(ctx, bundlePath)
 	if err != nil {
-		log.Fatalf("Error opening store at %s: %v", storePath, err)
+		return fmt.Errorf("parse bundle %q: %w", bundlePath, err)
 	}
-	// 3. Defer closing the store to ensure data is flushed and the file is closed.
+
+	if err := os.MkdirAll(filepath.Dir(graphPath), 0o755); err != nil {
+		return fmt.Errorf("create graph directory: %w", err)
+	}
+	db, err := relate.Open(graphPath)
+	if err != nil {
+		return fmt.Errorf("open graph store %q: %w", graphPath, err)
+	}
 	defer db.Close()
 
-	// 4. Connect to the store
 	conn, err := db.Connect()
 	if err != nil {
-		log.Fatalf("Error connecting to store: %v", err)
+		return fmt.Errorf("connect to graph store: %w", err)
 	}
 	defer conn.Close()
 
-	// 5. Run Cypher statements to create the graph
-	// Create or reuse two nodes and their relationship.
-	createQuery := `
-	MERGE (p:Person {name: 'Alice'})
-	SET p.age = 30
-	MERGE (j:Project {name: 'Quantum Leap'})
-	MERGE (p)-[:WORKS_ON]->(j)
-	RETURN p, j
-	`
-
-	fmt.Println("Executing Cypher query to create graph...")
-	result, err := conn.Query(createQuery)
-	if err != nil {
-		log.Fatalf("Error executing query: %v", err)
+	if err := createBundleGraph(conn, bundle, bundleID); err != nil {
+		return fmt.Errorf("create graph for bundle %q: %w", bundleID, err)
 	}
-
-	// Check the result to confirm creation
-	if len(result.Rows) > 0 {
-		fmt.Println("Graph created successfully.")
-	} else {
-		fmt.Println("Query executed, but no rows returned.")
-	}
-
-	// 6. Optional: Run a query to verify the data was saved
-	verifyQuery := `
-	MATCH (p:Person)-[:WORKS_ON]->(j:Project)
-	RETURN p.name, j.name
-	`
-	fmt.Println("\nVerifying data in the store...")
-	verifyResult, err := conn.Query(verifyQuery)
-	if err != nil {
-		log.Fatalf("Error verifying data: %v", err)
-	}
-
-	if len(verifyResult.Rows) > 0 {
-		fmt.Println("Verification successful. Data found:")
-		for i, row := range verifyResult.Rows {
-			// Assuming the first row is p.name and the second is j.name
-			fmt.Printf("  Row %d: Person=%s, Project=%s\n", i+1, row[0], row[1])
-		}
-	} else {
-		fmt.Println("Verification failed. No data found.")
-	}
-
-	// When db.Close() is called via defer, the changes are written to graph/my_graph.rl.
-	fmt.Printf("\nGraph successfully saved to %s. The file is now durable.\n", storePath)
+	fmt.Printf("Loaded %d concepts from %s into %s\n", len(bundle.Concepts), bundlePath, graphPath)
+	return nil
 }
 
-func main() {
-	ctx := context.Background()
-	bundle, err := parser.ParseBundle(ctx, "testdata/bundles/v0_3-example")
+func createBundleGraph(conn *relate.Connection, bundle *okfbundle.Bundle, bundleID string) error {
+	_, err := conn.QueryParams(`
+		MERGE (b:Bundle {bundleId: $bundleId})
+		SET b.okfVersion = $okfVersion,
+		    b.title = $title,
+		    b.description = $description,
+		    b.license = $license
+	`, map[string]any{
+		"bundleId":    bundleID,
+		"okfVersion":  bundle.OKFVersion,
+		"title":       bundle.Title,
+		"description": bundle.Description,
+		"license":     bundle.License,
+	})
 	if err != nil {
-		log.Fatalf("Error parsing bundle: %v", err)
+		return fmt.Errorf("upsert bundle node: %w", err)
 	}
-	fmt.Println("Number of concepts", len(bundle.Concepts))
+
+	conceptIDs := make([]string, 0, len(bundle.Concepts))
+	for conceptID := range bundle.Concepts {
+		conceptIDs = append(conceptIDs, conceptID)
+	}
+	sort.Strings(conceptIDs)
+	for _, conceptID := range conceptIDs {
+		concept := bundle.Concepts[conceptID]
+		properties, err := conceptProperties(bundleID, concept)
+		if err != nil {
+			return fmt.Errorf("build properties for concept %q: %w", conceptID, err)
+		}
+		_, err = conn.QueryParams(`
+			MERGE (c:Concept {conceptKey: $conceptKey})
+			SET c = $properties
+			WITH c
+			MATCH (b:Bundle {bundleId: $bundleId})
+			MERGE (b)-[:CONTAINS]->(c)
+		`, map[string]any{
+			"conceptKey": properties["conceptKey"],
+			"properties": properties,
+			"bundleId":   bundleID,
+		})
+		if err != nil {
+			return fmt.Errorf("upsert concept %q: %w", conceptID, err)
+		}
+	}
+
+	for _, sourceID := range conceptIDs {
+		source := bundle.Concepts[sourceID]
+		for _, link := range conceptLinks(source, bundle.Concepts) {
+			_, err := conn.QueryParams(`
+				MATCH (source:Concept {conceptKey: $sourceKey})
+				MATCH (target:Concept {conceptKey: $targetKey})
+				MERGE (source)-[r:LINKS_TO {fragment: $fragment}]->(target)
+			`, map[string]any{
+				"sourceKey": bundleID + ":" + sourceID,
+				"targetKey": bundleID + ":" + link.targetID,
+				"fragment":  link.fragment,
+			})
+			if err != nil {
+				return fmt.Errorf("link concept %q to %q: %w", sourceID, link.targetID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func conceptProperties(bundleID string, concept *okfbundle.Concept) (map[string]any, error) {
+	frontmatter, err := yaml.Marshal(concept.Frontmatter)
+	if err != nil {
+		return nil, err
+	}
+	hash := sha256.Sum256(append(frontmatter, []byte(concept.Body)...))
+	status := string(concept.Frontmatter.Status)
+	if status == "" {
+		status = string(okfbundle.ConceptLifecycleStable)
+	}
+
+	properties := map[string]any{
+		"conceptKey":      bundleID + ":" + concept.ID,
+		"bundleId":        bundleID,
+		"conceptId":       concept.ID,
+		"path":            concept.Path,
+		"type":            concept.Frontmatter.Type,
+		"title":           concept.Frontmatter.Title,
+		"description":     concept.Frontmatter.Desc,
+		"resource":        concept.Frontmatter.Resource,
+		"tags":            concept.Frontmatter.Tags,
+		"status":          status,
+		"trustTier":       concept.TrustTier(),
+		"staleAfter":      concept.Frontmatter.StaleAfter,
+		"supersededBy":    concept.Frontmatter.SupersededBy,
+		"runtime":         concept.Frontmatter.Runtime,
+		"bodyMarkdown":    concept.Body,
+		"frontmatterYaml": string(frontmatter),
+		"contentHash":     fmt.Sprintf("%x", hash),
+	}
+	if concept.Frontmatter.Generated != nil {
+		properties["generatedBy"] = concept.Frontmatter.Generated.By
+		properties["generatedAt"] = concept.Frontmatter.Generated.At
+	}
+	if window := concept.Frontmatter.UsageWindow; window != nil {
+		properties["usageWindowFrom"] = window.From
+		properties["usageWindowTo"] = window.To
+	}
+	if executor := concept.Frontmatter.Executor; executor != nil {
+		properties["executorReceipt"] = executor.Receipt
+	}
+	return properties, nil
+}
+
+type conceptLink struct {
+	targetID string
+	fragment string
+}
+
+func conceptLinks(concept *okfbundle.Concept, concepts map[string]*okfbundle.Concept) []conceptLink {
+	var links []conceptLink
+	for remaining := concept.Body; ; {
+		start := strings.Index(remaining, "](")
+		if start < 0 {
+			break
+		}
+		remaining = remaining[start+2:]
+		end := strings.IndexByte(remaining, ')')
+		if end < 0 {
+			break
+		}
+		rawTarget := strings.TrimSpace(remaining[:end])
+		remaining = remaining[end+1:]
+		if strings.HasPrefix(rawTarget, "<") && strings.HasSuffix(rawTarget, ">") {
+			rawTarget = strings.TrimSuffix(strings.TrimPrefix(rawTarget, "<"), ">")
+		}
+		parsed, err := url.Parse(rawTarget)
+		if err != nil || parsed.Scheme != "" || parsed.Host != "" {
+			continue
+		}
+
+		targetPath := parsed.Path
+		if targetPath == "" {
+			targetPath = concept.Path
+		} else if strings.HasPrefix(targetPath, "/") {
+			targetPath = strings.TrimPrefix(targetPath, "/")
+		} else {
+			targetPath = path.Join(path.Dir(concept.Path), targetPath)
+		}
+		targetPath = path.Clean(targetPath)
+		if targetPath == ".." || strings.HasPrefix(targetPath, "../") {
+			continue
+		}
+		targetID := strings.TrimSuffix(targetPath, ".md")
+		if _, ok := concepts[targetID]; ok {
+			links = append(links, conceptLink{targetID: targetID, fragment: parsed.Fragment})
+		}
+	}
+	return links
 }

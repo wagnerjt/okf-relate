@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	okfbundle "github.com/abcubed3/okf/pkg/bundle"
+	"github.com/abcubed3/okf/pkg/parser"
+	relate "github.com/relatedb/relate/clients/go"
+)
+
+func TestConceptProperties(t *testing.T) {
+	concept := &okfbundle.Concept{
+		ID:   "tables/users",
+		Path: "tables/users.md",
+		Frontmatter: okfbundle.Frontmatter{
+			Type:  "BigQuery Table",
+			Title: "Users Table",
+			Desc:  "User records",
+			Tags:  []string{"users", "ecommerce"},
+		},
+		Body: "# Users",
+	}
+
+	properties, err := conceptProperties("sample", concept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if properties["conceptKey"] != "sample:tables/users" ||
+		properties["conceptId"] != "tables/users" ||
+		properties["type"] != "BigQuery Table" ||
+		properties["status"] != "stable" {
+		t.Fatalf("unexpected concept properties: %#v", properties)
+	}
+	if !strings.Contains(properties["frontmatterYaml"].(string), "title: Users Table") {
+		t.Fatalf("frontmatter was not retained: %q", properties["frontmatterYaml"])
+	}
+	if properties["contentHash"] == "" {
+		t.Fatal("content hash is empty")
+	}
+}
+
+func TestConceptLinksResolvesOnlyInBundleConcepts(t *testing.T) {
+	source := &okfbundle.Concept{
+		ID:   "playbooks/cleanup",
+		Path: "playbooks/cleanup.md",
+		Body: `See [Orders](../tables/orders.md#recent), [broken](missing.md), [external](https://example.com), and [remote](hub://stripe/api/charge).`,
+	}
+	concepts := map[string]*okfbundle.Concept{
+		"playbooks/cleanup": source,
+		"tables/orders":     {ID: "tables/orders", Path: "tables/orders.md"},
+	}
+
+	links := conceptLinks(source, concepts)
+	if len(links) != 1 {
+		t.Fatalf("got %d links, want one in-bundle link: %#v", len(links), links)
+	}
+	if links[0].targetID != "tables/orders" || links[0].fragment != "recent" {
+		t.Fatalf("unexpected resolved link: %#v", links[0])
+	}
+}
+
+func TestCreateBundleGraphUpsertsParsedSample(t *testing.T) {
+	bundle, err := parser.ParseBundle(context.Background(), bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := relate.Open(filepath.Join(t.TempDir(), "sample.rl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	for range 2 {
+		if err := createBundleGraph(conn, bundle, bundleID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := conn.Query(`
+		MATCH (b:Bundle {bundleId: 'sample'})-[:CONTAINS]->(c:Concept)
+		RETURN count(c)
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := result.Rows[0][0], int64(len(bundle.Concepts)); got != want {
+		t.Fatalf("got %v contained concepts, want %d", got, want)
+	}
+
+	result, err = conn.Query(`
+		MATCH (:Concept)-[r:LINKS_TO]->(:Concept)
+		RETURN count(r)
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := result.Rows[0][0].(int64); !ok || got != 6 {
+		t.Fatalf("got %#v in-bundle Markdown links after two imports, want 6", result.Rows[0][0])
+	}
+}
