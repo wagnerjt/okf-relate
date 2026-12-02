@@ -1,0 +1,18 @@
+services:
+  relate-example:
+    image: ghcr.io/wagnerjt/okf-relate:latest
+    build:
+      context: .
+      dockerfile: Containerfile
+    volumes:
+      - ./graph:/app/graph
+      - ./testdata:/app/testdata:ro
+    command:
+      - export
+      - relate
+      - --bundle
+      - /app/testdata/bundles/sample
+      - --bundle-id
+      - sample
+      - --output
+      - /app/graph/my_graph.rl
