@@ -189,15 +189,19 @@ func (s *Server) registerMCPAppResources() {
 
 	s.sdkServer.AddResource(&sdk.Resource{
 		URI:         specResourceURI,
-		Name:        "OKF-Relate Graph Specification",
+		Name:        "OKF-Relate Graph Help",
 		MIMEType:    "text/markdown",
-		Description: "Canonical graph specification displayed in the explorer Help section",
+		Description: "Graph specification, Attested Computations, and execution references displayed in the explorer Help section",
 	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		markdown, err := embeddedDocs.GraphHelpMarkdown()
+		if err != nil {
+			return nil, fmt.Errorf("build graph help markdown: %w", err)
+		}
 		return &sdk.ReadResourceResult{
 			Contents: []*sdk.ResourceContents{{
 				URI:      specResourceURI,
 				MIMEType: "text/markdown",
-				Text:     embeddedDocs.GraphSpecMarkdown,
+				Text:     markdown,
 			}},
 		}, nil
 	})

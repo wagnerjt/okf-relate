@@ -29,7 +29,7 @@ executor:
 attester:
   resource: "/references/attesters/relate-query-receipt.md"
 generated:
-  by: "agent/copilot-sdk"
+  by: "agent/okf-harvester"
   at: "2026-12-03T21:48:22Z"
 sources:
   - id: "graph-spec"

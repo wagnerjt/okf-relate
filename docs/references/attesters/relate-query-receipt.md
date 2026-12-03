@@ -4,7 +4,7 @@ title: "Relate read-query receipt attester contract"
 description: "Defines deterministic checks for receipts produced by the graph-query executor."
 status: "draft"
 generated:
-  by: "agent/copilot-sdk"
+  by: "agent/okf-harvester"
   at: "2026-12-03T21:48:22Z"
 sources:
   - id: "graph-spec"

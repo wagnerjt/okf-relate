@@ -4,7 +4,7 @@ title: "Relate Cypher query executor contract"
 description: "Defines the expected behavior and receipt for executing a draft graph-query computation against Relate."
 status: "draft"
 generated:
-  by: "agent/copilot-sdk"
+  by: "agent/okf-harvester"
   at: "2026-12-03T21:48:22Z"
 sources:
   - id: "graph-spec"
