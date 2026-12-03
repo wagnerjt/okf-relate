@@ -2,8 +2,6 @@
 (function (global) {
   'use strict';
 
-  var OFFLINE_QA_SENTINEL = '(Set GEMINI_API_KEY or pass --api-key to enable full generative AI answer synthesis)';
-
   function hasOwn(obj, key) {
     return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
   }
@@ -181,7 +179,6 @@
   var md = global.OKFMarkdown;
 
   var state = {
-    activeView: document.body.getAttribute('data-initial-view') || 'explorer',
     bundleTitle: 'OKF Bundle',
     okfVersion: '',
     logMarkdown: '',
@@ -195,20 +192,12 @@
     conceptCache: {},
     searchMatchIds: null,
     lastToolInputArgs: null,
-    asmDirection: 'bidirectional',
-    asmFormat: 'xml',
-    asmResult: null,
-    qaResult: null,
-    skillMode: 'raw',
-    skillResult: null,
-    govResult: null,
     graph: null,
   };
 
   var pendingCount = 0;
   var streamPendingActive = false;
   var conceptReqSeq = 0;
-  var qaAttReqSeq = 0;
   var rawReqSeq = 0;
 
   function showToast(msg, isErr) {
@@ -247,34 +236,8 @@
   function applyCapabilityGating() {
     document.querySelectorAll('[data-cap]').forEach(function (el) {
       var cap = el.getAttribute('data-cap');
-      if (el.id === 'qa-pin-btn') {
-        el.hidden = !canUseCapability(cap) || !Boolean(state.qaResult && state.qaResult.answer);
-        return;
-      }
       el.hidden = !canUseCapability(cap);
     });
-  }
-
-  function switchView(viewName, opts) {
-    if (viewName !== 'explorer') return;
-    var options = opts || {};
-    state.activeView = viewName;
-    document.querySelectorAll('.tab-btn').forEach(function (btn) {
-      var active = btn.getAttribute('data-view') === viewName;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-    document.querySelectorAll('.view-panel').forEach(function (panel) {
-      var active = panel.getAttribute('data-view') === viewName;
-      panel.hidden = !active;
-      panel.classList.toggle('active', active);
-    });
-    if (viewName === 'explorer' && state.graph) {
-      state.graph.fit();
-    }
-    if (!options.deferNetwork && viewName === 'governance' && !state.govResult) {
-      runValidation();
-    }
   }
 
   function extractStructured(result) {
@@ -330,7 +293,6 @@
         var stripped = stripHrefForConcept(href);
         var targetId = resolveConceptId(stripped, fromConceptId, state.conceptsById);
         if (targetId) {
-          switchView('explorer');
           inspectConcept(targetId);
         } else {
           showToast('Concept target not found: ' + href, true);
@@ -441,15 +403,6 @@
 
     fillSelect('exp-filter-type', state.types, 'All types');
     fillSelect('exp-filter-tag', state.tags, 'All tags');
-    fillSelect('skill-type', state.types, 'All types');
-    fillSelect('skill-tag', state.tags, 'All tags');
-
-    var dl = document.getElementById('asm-id-list');
-    if (dl) {
-      dl.innerHTML = nodes.map(function (n) {
-        return '<option value="' + esc(n.id) + '">' + esc(n.title || n.id) + '</option>';
-      }).join('');
-    }
   }
 
   function applyExplorerFilters() {
@@ -777,436 +730,20 @@
       });
   }
 
-  function runAssemble() {
-    var id = document.getElementById('asm-id-input').value.trim();
-    if (!id) {
-      showToast('Select a starting concept ID first.', true);
-      return;
-    }
-    var depth = Number(document.getElementById('asm-depth').value);
-    var maxChars = Math.max(1, Math.min(200000, Number(document.getElementById('asm-max-chars').value) || 16000));
-    setPending(true, 'Assembling context...');
-    bridge.callTool('assemble_context', {
-      id: id,
-      depth: depth,
-      direction: state.asmDirection,
-      max_chars: maxChars,
-      format: state.asmFormat,
-    }).then(function (res) {
-      setPending(false);
-      if (isResultError(res)) {
-        showToast(extractText(res) || 'Context assembly failed.', true);
-        return;
-      }
-      var data = extractStructured(res);
-      if (data) renderAssemblyResult(data, maxChars);
-    }).catch(function (err) {
-      setPending(false);
-      showToast(err.message, true);
-    });
-  }
-
-  function renderAssemblyResult(res, requestedMaxChars) {
-    state.asmResult = res;
-    var maxChars = requestedMaxChars || Number(document.getElementById('asm-max-chars').value) || 16000;
-    var maxTokens = Math.max(1, Math.floor(maxChars / 4));
-    var totalTokens = res.totalTokens || 0;
-    var totalChars = res.totalCharacters || 0;
-
-    document.getElementById('asm-tokens-summary').textContent = totalTokens + ' / ' + maxTokens;
-    document.getElementById('asm-chars-summary').textContent = totalChars + ' / ' + maxChars;
-
-    var tokPct = Math.min(100, Math.round((totalTokens / maxTokens) * 100));
-    var chrPct = Math.min(100, Math.round((totalChars / maxChars) * 100));
-
-    var tokBar = document.getElementById('asm-tokens-bar');
-    tokBar.style.width = tokPct + '%';
-    tokBar.className = 'meter-fill' + (tokPct > 90 ? ' danger' : tokPct > 70 ? ' warn' : '');
-
-    var chrBar = document.getElementById('asm-chars-bar');
-    chrBar.style.width = chrPct + '%';
-    chrBar.className = 'meter-fill' + (chrPct > 90 ? ' danger' : chrPct > 70 ? ' warn' : '');
-
-    var nodes = Array.isArray(res.nodes) ? res.nodes : [];
-    var listEl = document.getElementById('asm-nodes-list');
-    if (nodes.length === 0) {
-      listEl.innerHTML = '<div class="muted-note">No nodes included.</div>';
-    } else {
-      listEl.innerHTML = nodes.map(function (n) {
-        var pct = Math.min(100, Math.round(((n.tokens || 0) / maxTokens) * 100));
-        return '<div class="node-stat-row" data-id="' + esc(n.id) + '" tabindex="0" role="button">' +
-          '<div class="node-stat-top"><strong>' + esc(n.id) + '</strong><span>' + esc(n.tokens) + ' tok · ' + esc(n.characters) + ' ch (' + pct + '%)</span></div>' +
-          '<div class="meter-track"><div class="meter-fill" style="width:' + pct + '%"></div></div>' +
-          '</div>';
-      }).join('');
-      listEl.querySelectorAll('.node-stat-row[data-id]').forEach(function (row) {
-        function activate() {
-          var nid = row.getAttribute('data-id');
-          switchView('explorer');
-          inspectConcept(nid);
-        }
-        row.addEventListener('click', activate);
-        row.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault();
-            activate();
-          }
-        });
-      });
-    }
-
-    document.getElementById('asm-output-code').textContent = res.context || '';
-  }
-
-  function runAsk() {
-    var query = document.getElementById('qa-query-input').value.trim();
-    if (!query) {
-      showToast('Enter a question first.', true);
-      return;
-    }
-    var seed = document.getElementById('qa-seed-input').value.trim();
-    var depth = Number(document.getElementById('qa-depth-input').value);
-    var args = { query: query };
-    if (seed) args.seed_concept = seed;
-    if (!isNaN(depth)) args.depth = depth;
-
-    setPending(true, 'Querying bundle...');
-    bridge.callTool('ask_knowledge_base', args)
-      .then(function (res) {
-        setPending(false);
-        if (isResultError(res)) {
-          showToast(extractText(res) || 'Knowledge base query failed.', true);
-          return;
-        }
-        var data = extractStructured(res);
-        if (data) renderQAResult(data);
-      })
-      .catch(function (err) {
-        setPending(false);
-        showToast(err.message, true);
-      });
-  }
-
-  function renderQAResult(res) {
-    state.qaResult = res;
-    if (res.query) document.getElementById('qa-query-input').value = res.query;
-
-    var answer = res.answer || '';
-    document.getElementById('qa-offline-banner').hidden = answer.indexOf(OFFLINE_QA_SENTINEL) === -1;
-
-    var ansEl = document.getElementById('qa-answer-body');
-    ansEl.innerHTML = md.render(answer, { idPrefix: 'qa-' });
-    bindMarkdownLinks(ansEl, res.seedConcept || '');
-
-    var trailEl = document.getElementById('qa-trail');
-    var refs = Array.isArray(res.referencedConcepts) ? res.referencedConcepts : [];
-    trailEl.hidden = !res.seedConcept && refs.length === 0;
-    document.getElementById('qa-pin-btn').hidden = !canUseCapability('updateModelContext') || !answer;
-
-    var seedWrap = document.getElementById('qa-seed-chip');
-    seedWrap.innerHTML = res.seedConcept
-      ? '<button type="button" class="chip-btn" data-id="' + esc(res.seedConcept) + '">' + esc(res.seedConcept) + '</button>'
-      : '<span class="muted-note">None</span>';
-
-    var refWrap = document.getElementById('qa-ref-chips');
-    refWrap.innerHTML = refs.map(function (id) {
-      return '<button type="button" class="chip-btn" data-id="' + esc(id) + '">' + esc(id) + '</button>';
-    }).join('');
-
-    trailEl.querySelectorAll('.chip-btn[data-id]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        switchView('explorer');
-        inspectConcept(btn.getAttribute('data-id'));
-      });
-    });
-
-    hydrateQAAttestations(res);
-  }
-
-  function hydrateQAAttestations(res) {
-    var reqId = ++qaAttReqSeq;
-    var attListEl = document.getElementById('qa-attestations-list');
-    var fallbackWrap = document.getElementById('qa-fallback-queries');
-    var fallbackList = document.getElementById('qa-fallback-list');
-    attListEl.innerHTML = '';
-    fallbackWrap.hidden = true;
-    fallbackList.innerHTML = '';
-
-    var ids = [];
-    if (res.seedConcept) ids.push(res.seedConcept);
-    (res.referencedConcepts || []).forEach(function (id) {
-      if (ids.indexOf(id) === -1) ids.push(id);
-    });
-
-    var attQueries = Array.isArray(res.attestations) ? res.attestations.slice() : [];
-    if (ids.length === 0) {
-      renderFallbackQueries(attQueries, fallbackWrap, fallbackList);
-      return;
-    }
-
-    setPending(true, 'Loading attestations...');
-    Promise.all(ids.map(function (id) {
-      if (hasOwn(state.conceptCache, id)) return Promise.resolve(state.conceptCache[id]);
-      return bridge.callTool('get_concept', { id: id })
-        .then(function (r) {
-          if (isResultError(r)) return null;
-          var d = extractStructured(r);
-          if (d && d.id) {
-            d._rawMarkdown = extractText(r);
-            state.conceptCache[id] = d;
-          }
-          return d;
-        })
-        .catch(function () { return null; });
-    })).then(function (concepts) {
-      setPending(false);
-      if (reqId !== qaAttReqSeq) return;
-      var unmatched = attQueries.slice();
-      var cards = [];
-      concepts.forEach(function (raw, idx) {
-        if (!raw) return;
-        var norm = normalizeConcept(raw, state.conceptsById[raw.id]);
-        var tLower = String(norm.type || '').trim().toLowerCase();
-        if (tLower === 'attested computation' || tLower === 'attestation' || Boolean(norm.sanctionedQuery)) {
-          if (norm.sanctionedQuery) {
-            var matchIdx = unmatched.indexOf(norm.sanctionedQuery);
-            if (matchIdx !== -1) unmatched.splice(matchIdx, 1);
-          }
-          cards.push({ concept: norm, idx: idx });
-        }
-      });
-
-      if (cards.length === 0 && unmatched.length === 0) {
-        attListEl.innerHTML = '<div class="muted-note">No attested computations referenced in this answer.</div>';
-        return;
-      }
-
-      attListEl.innerHTML = cards.map(function (item) {
-        return '<div class="info-card"><div><strong>' + esc(item.concept.title) + '</strong> <span class="detail-id">' + esc(item.concept.id) + '</span></div>' +
-          renderAttestationCardHTML(item.concept, 'qa-att-' + item.idx) + '</div>';
-      }).join('');
-      wireParameterPreview(attListEl);
-      bindMarkdownLinks(attListEl, res.seedConcept || '');
-      renderFallbackQueries(unmatched, fallbackWrap, fallbackList);
-    }).catch(function () {
-      setPending(false);
-    });
-  }
-
-  function renderFallbackQueries(queries, wrap, listEl) {
-    if (!queries || queries.length === 0) return;
-    wrap.hidden = false;
-    listEl.innerHTML = queries.map(function (q) {
-      return '<div class="attestation-card"><pre><code>' + esc(q) + '</code></pre></div>';
-    }).join('');
-  }
-
-  function runSkillExport() {
-    var name = document.getElementById('skill-name').value.trim() || 'okf-domain-knowledge';
-    var desc = document.getElementById('skill-desc').value.trim();
-    var tag = document.getElementById('skill-tag').value;
-    var type = document.getElementById('skill-type').value;
-    var incAtt = document.getElementById('skill-attestations').checked;
-
-    var errBanner = document.getElementById('skill-error-banner');
-    errBanner.hidden = true;
-    setPending(true, 'Exporting skill...');
-
-    var args = { name: name, include_attestations: incAtt };
-    if (desc) args.description = desc;
-    if (tag) args.tag = tag;
-    if (type) args.type = type;
-
-    bridge.callTool('export_agent_skill', args)
-      .then(function (res) {
-        setPending(false);
-        if (isResultError(res)) {
-          errBanner.textContent = extractText(res) || 'Failed to export skill.';
-          errBanner.hidden = false;
-          return;
-        }
-        var data = extractStructured(res);
-        if (data) renderSkillResult(data);
-      })
-      .catch(function (err) {
-        setPending(false);
-        errBanner.textContent = err.message;
-        errBanner.hidden = false;
-      });
-  }
-
-  function renderSkillResult(res) {
-    state.skillResult = res;
-    if (res.name) document.getElementById('skill-name').value = res.name;
-    var text = res.skillMarkdown || '';
-    var lines = text ? text.split('\n').length : 0;
-    document.getElementById('skill-stats').textContent = text.length + ' chars · ' + lines + ' lines';
-    document.getElementById('skill-raw-code').textContent = text;
-    var renEl = document.getElementById('skill-rendered-wrap');
-    renEl.innerHTML = md.render(text, { stripFrontmatter: true, idPrefix: 'skill-' });
-    bindMarkdownLinks(renEl, '');
-    document.getElementById('skill-error-banner').hidden = true;
-  }
-
-  function runValidation() {
-    setPending(true, 'Validating bundle...');
-    bridge.callTool('validate_bundle', {})
-      .then(function (res) {
-        setPending(false);
-        if (isResultError(res)) {
-          showToast(extractText(res) || 'Bundle validation failed.', true);
-          return;
-        }
-        var data = extractStructured(res);
-        if (data) {
-          state.govResult = data;
-          renderGovernanceResult(data);
-        }
-      })
-      .catch(function (err) {
-        setPending(false);
-        showToast(err.message, true);
-      });
-  }
-
-  function renderGovernanceResult(res) {
-    var sum = document.getElementById('gov-summary');
-    sum.innerHTML =
-      '<span class="trust-badge ' + (res.valid ? 'status-stable' : 'status-deprecated') + '">' + (res.valid ? 'Valid' : 'Has Errors') + '</span>' +
-      '<span class="trust-badge status-deprecated">' + esc(res.error_count || 0) + ' Errors</span>' +
-      '<span class="trust-badge status-draft">' + esc(res.warning_count || 0) + ' Warnings</span>';
-
-    var filter = document.getElementById('gov-severity-filter').value;
-    var issues = (res.issues || []).filter(function (iss) {
-      return !filter || iss.severity === filter;
-    });
-
-    var tbody = document.getElementById('gov-issues-body');
-    if (issues.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" class="muted-note">No issues matching the current filter.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = issues.map(function (iss) {
-      var idCell = iss.concept_id && state.conceptsById[iss.concept_id]
-        ? '<button type="button" class="chip-btn" data-id="' + esc(iss.concept_id) + '">' + esc(iss.concept_id) + '</button>'
-        : esc(iss.concept_id || '—');
-      return '<tr>' +
-        '<td><span class="sev-pill ' + esc(iss.severity) + '">' + esc(iss.severity) + '</span></td>' +
-        '<td>' + idCell + '</td>' +
-        '<td><code>' + esc(iss.path || '—') + '</code></td>' +
-        '<td>' + esc(iss.message) + '</td>' +
-        '</tr>';
-    }).join('');
-    tbody.querySelectorAll('.chip-btn[data-id]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        switchView('explorer');
-        inspectConcept(btn.getAttribute('data-id'));
-      });
-    });
-  }
-
-  function setSegmentedActive(groupId, attr, value) {
-    var group = document.getElementById(groupId);
-    if (!group) return;
-    group.querySelectorAll('.seg-btn').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute(attr) === value);
-    });
-  }
-
-  function syncAssemblerMaxChars(val) {
-    var clamped = Math.max(1, Math.min(200000, Number(val) || 16000));
-    var range = document.getElementById('asm-max-chars-range');
-    var input = document.getElementById('asm-max-chars');
-    if (range) range.value = clamped;
-    if (input) input.value = clamped;
-    var tokEl = document.getElementById('asm-max-tokens-val');
-    if (tokEl) tokEl.textContent = Math.floor(clamped / 4);
-    return clamped;
-  }
-
   function handleToolInput(params) {
     var args = (params && params.arguments) || {};
     state.lastToolInputArgs = args;
+    if (args.query === undefined && args.type === undefined &&
+        args.tag === undefined && args.exclude_deprecated === undefined) return;
 
-    var isAssemblerInput = Boolean(
-      (args.depth !== undefined && args.seed_concept === undefined && args.query === undefined) ||
-      args.direction !== undefined ||
-      args.max_chars !== undefined ||
-      args.format !== undefined
-    );
-    var isSkillInput = Boolean(
-      args.name !== undefined ||
-      args.description !== undefined ||
-      args.include_attestations !== undefined
-    );
-    var isQAInput = Boolean(
-      args.seed_concept !== undefined ||
-      (args.query !== undefined &&
-        args.type === undefined &&
-        args.tag === undefined &&
-        args.exclude_deprecated === undefined &&
-        (state.activeView === 'qa' || args.depth !== undefined))
-    );
-    var isSearchInput = Boolean(
-      !isSkillInput && !isQAInput && (
-        args.query !== undefined ||
-        args.type !== undefined ||
-        args.tag !== undefined ||
-        args.exclude_deprecated !== undefined
-      )
-    );
-
-    if (args.id) {
-      var asmInput = document.getElementById('asm-id-input');
-      if (isAssemblerInput || state.activeView === 'assembler' || !asmInput.value) {
-        asmInput.value = args.id;
-      }
+    if (args.query !== undefined) document.getElementById('exp-search').value = args.query;
+    if (args.type !== undefined) document.getElementById('exp-filter-type').value = args.type;
+    if (args.tag !== undefined) document.getElementById('exp-filter-tag').value = args.tag;
+    if (args.exclude_deprecated !== undefined) {
+      document.getElementById('exp-exclude-deprecated').checked = Boolean(args.exclude_deprecated);
     }
-    if (isAssemblerInput) {
-      if (args.depth !== undefined) {
-        var d = Math.max(0, Math.min(10, Number(args.depth) || 0));
-        document.getElementById('asm-depth').value = d;
-        document.getElementById('asm-depth-val').textContent = String(d);
-      }
-      if (args.direction) {
-        state.asmDirection = String(args.direction);
-        setSegmentedActive('asm-direction-group', 'data-dir', state.asmDirection);
-      }
-      if (args.max_chars !== undefined) {
-        syncAssemblerMaxChars(args.max_chars);
-      }
-      if (args.format) {
-        state.asmFormat = String(args.format);
-        setSegmentedActive('asm-format-group', 'data-fmt', state.asmFormat);
-      }
-    }
-
-    if (isQAInput) {
-      if (args.query !== undefined) document.getElementById('qa-query-input').value = args.query;
-      if (args.seed_concept !== undefined) document.getElementById('qa-seed-input').value = args.seed_concept;
-      if (args.depth !== undefined) document.getElementById('qa-depth-input').value = args.depth;
-    }
-
-    if (isSkillInput) {
-      if (args.name !== undefined) document.getElementById('skill-name').value = args.name;
-      if (args.description !== undefined) document.getElementById('skill-desc').value = args.description;
-      if (args.tag !== undefined) document.getElementById('skill-tag').value = args.tag;
-      if (args.type !== undefined) document.getElementById('skill-type').value = args.type;
-      if (args.include_attestations !== undefined) {
-        document.getElementById('skill-attestations').checked = Boolean(args.include_attestations);
-      }
-    }
-
-    if (isSearchInput) {
-      if (args.query !== undefined) document.getElementById('exp-search').value = args.query;
-      if (args.type !== undefined) document.getElementById('exp-filter-type').value = args.type;
-      if (args.tag !== undefined) document.getElementById('exp-filter-tag').value = args.tag;
-      if (args.exclude_deprecated !== undefined) {
-        document.getElementById('exp-exclude-deprecated').checked = Boolean(args.exclude_deprecated);
-      }
-      state.searchMatchIds = null;
-      applyExplorerFilters();
-    }
+    state.searchMatchIds = null;
+    applyExplorerFilters();
   }
 
   function handleToolResult(result) {
@@ -1237,30 +774,12 @@
         state.searchMatchIds = null;
         applyExplorerFilters();
       }
-      switchView('explorer');
       if (data.concepts.length > 0 && !state.activeConceptId) {
         inspectConcept(data.concepts[0].id);
       }
     } else if (data.frontmatter && data.id) {
       data._rawMarkdown = extractText(result);
-      switchView('explorer');
       renderConceptDetail(data);
-    } else if (hasOwn(data, 'totalTokens')) {
-      var reqMaxChars = state.lastToolInputArgs && state.lastToolInputArgs.max_chars
-        ? syncAssemblerMaxChars(state.lastToolInputArgs.max_chars)
-        : undefined;
-      switchView('assembler');
-      renderAssemblyResult(data, reqMaxChars);
-    } else if (hasOwn(data, 'answer')) {
-      switchView('qa');
-      renderQAResult(data);
-    } else if (hasOwn(data, 'skillMarkdown')) {
-      switchView('skill');
-      renderSkillResult(data);
-    } else if (Array.isArray(data.issues)) {
-      switchView('governance');
-      state.govResult = data;
-      renderGovernanceResult(data);
     }
   }
 
@@ -1342,32 +861,11 @@
   }
 
   function bindUIEvents() {
-    var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
-    tabButtons.forEach(function (btn, idx) {
-      btn.addEventListener('click', function () {
-        switchView(btn.getAttribute('data-view'));
-      });
-      btn.addEventListener('keydown', function (ev) {
-        var nextIdx = -1;
-        if (ev.key === 'ArrowRight') nextIdx = (idx + 1) % tabButtons.length;
-        else if (ev.key === 'ArrowLeft') nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
-        else if (ev.key === 'Home') nextIdx = 0;
-        else if (ev.key === 'End') nextIdx = tabButtons.length - 1;
-        if (nextIdx !== -1) {
-          ev.preventDefault();
-          tabButtons[nextIdx].focus();
-          switchView(tabButtons[nextIdx].getAttribute('data-view'));
-        }
-      });
-    });
-
     document.getElementById('refresh-btn').addEventListener('click', function () {
       state.conceptCache = {};
-      state.govResult = null;
       state.searchMatchIds = null;
       loadBundleGraph().then(function () {
         if (state.activeConceptId) inspectConcept(state.activeConceptId);
-        if (state.activeView === 'governance') runValidation();
       });
     });
 
@@ -1473,13 +971,6 @@
         .catch(function (err) { showToast(err.message, true); });
     });
 
-    document.getElementById('detail-assemble-btn').addEventListener('click', function () {
-      if (!state.activeConceptId) return;
-      document.getElementById('asm-id-input').value = state.activeConceptId;
-      switchView('assembler');
-      runAssemble();
-    });
-
     document.getElementById('detail-raw-btn').addEventListener('click', function () {
       var drawer = document.getElementById('detail-raw-drawer');
       if (!drawer.hidden) {
@@ -1523,89 +1014,6 @@
       copyText(document.getElementById('detail-raw-code').textContent);
     });
 
-    // Assembler bindings
-    var depthSlider = document.getElementById('asm-depth');
-    depthSlider.addEventListener('input', function () {
-      document.getElementById('asm-depth-val').textContent = depthSlider.value;
-    });
-    var charsRange = document.getElementById('asm-max-chars-range');
-    var charsInput = document.getElementById('asm-max-chars');
-    charsRange.addEventListener('input', function () { syncAssemblerMaxChars(charsRange.value); });
-    charsInput.addEventListener('change', function () { syncAssemblerMaxChars(charsInput.value); });
-
-    document.querySelectorAll('#asm-direction-group .seg-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.asmDirection = b.getAttribute('data-dir');
-        setSegmentedActive('asm-direction-group', 'data-dir', state.asmDirection);
-      });
-    });
-
-    document.querySelectorAll('#asm-format-group .seg-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.asmFormat = b.getAttribute('data-fmt');
-        setSegmentedActive('asm-format-group', 'data-fmt', state.asmFormat);
-      });
-    });
-
-    document.getElementById('asm-run-btn').addEventListener('click', runAssemble);
-    document.getElementById('asm-copy-btn').addEventListener('click', function () {
-      copyText(document.getElementById('asm-output-code').textContent);
-    });
-    document.getElementById('asm-ctx-btn').addEventListener('click', function () {
-      if (!state.asmResult || !state.asmResult.context) return;
-      bridge.updateModelContext(state.asmResult.context)
-        .then(function (res) {
-          handleHostActionResult(res, 'Sent assembled context to model.', 'Host declined model context update.');
-        })
-        .catch(function (err) { showToast(err.message, true); });
-    });
-    document.getElementById('asm-ask-btn').addEventListener('click', function () {
-      var id = document.getElementById('asm-id-input').value.trim();
-      if (!id) {
-        showToast('Select a starting concept ID first.', true);
-        return;
-      }
-      bridge.sendMessage('Analyze the assembled OKF context starting from `' + id + '`.')
-        .then(function (res) {
-          handleHostActionResult(res, 'Sent prompt to conversation.', 'Host declined to send message.');
-        })
-        .catch(function (err) { showToast(err.message, true); });
-    });
-
-    // Q&A bindings
-    document.getElementById('qa-ask-btn').addEventListener('click', runAsk);
-    document.getElementById('qa-query-input').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') runAsk();
-    });
-    document.getElementById('qa-pin-btn').addEventListener('click', function () {
-      if (!state.qaResult || !state.qaResult.answer) return;
-      var seedLabel = state.qaResult.seedConcept ? ' (' + state.qaResult.seedConcept + ')' : '';
-      bridge.updateModelContext('OKF Q&A' + seedLabel + ': ' + state.qaResult.answer)
-        .then(function (res) {
-          handleHostActionResult(res, 'Pinned Q&A grounding to model context.', 'Host declined model context update.');
-        })
-        .catch(function (err) { showToast(err.message, true); });
-    });
-
-    // Skill bindings
-    document.getElementById('skill-generate-btn').addEventListener('click', runSkillExport);
-    document.querySelectorAll('#skill-mode-group .seg-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.skillMode = b.getAttribute('data-mode');
-        setSegmentedActive('skill-mode-group', 'data-mode', state.skillMode);
-        document.getElementById('skill-raw-wrap').hidden = state.skillMode !== 'raw';
-        document.getElementById('skill-rendered-wrap').hidden = state.skillMode !== 'rendered';
-      });
-    });
-    document.getElementById('skill-copy-btn').addEventListener('click', function () {
-      copyText(document.getElementById('skill-raw-code').textContent);
-    });
-
-    // Governance bindings
-    document.getElementById('gov-run-btn').addEventListener('click', runValidation);
-    document.getElementById('gov-severity-filter').addEventListener('change', function () {
-      if (state.govResult) renderGovernanceResult(state.govResult);
-    });
   }
 
   function copyText(txt) {
@@ -1630,8 +1038,6 @@
     );
 
     bindUIEvents();
-    switchView(state.activeView, { deferNetwork: true });
-
     // Register all bridge handlers BEFORE calling connect()
     bridge.on('toolInput', handleToolInput);
     bridge.on('toolInputPartial', function () {
@@ -1660,9 +1066,6 @@
       document.getElementById('sun-icon').hidden = !dark;
       document.getElementById('moon-icon').hidden = dark;
       loadBundleGraph();
-      if (state.activeView === 'governance' && !state.govResult) {
-        runValidation();
-      }
     }).catch(function (err) {
       showToast('Host bridge error: ' + err.message, true);
     });

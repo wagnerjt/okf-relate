@@ -129,8 +129,20 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 	if len(appResult.Contents) != 1 || appResult.Contents[0].MIMEType != mcpAppMIMEType {
 		t.Fatalf("explorer resource returned unexpected contents: %#v", appResult.Contents)
 	}
-	if text := appResult.Contents[0].Text; !containsAll(text, `data-initial-view="explorer"`, "OKFGraph", "okf://graph.json", "okf://schema.json", "okf://graph-spec", `id="help-btn"`) {
+	appHTML := appResult.Contents[0].Text
+	if !containsAll(appHTML, `id="view-explorer"`, "OKFGraph", "okf://graph.json", "okf://schema.json", "okf://graph-spec", `class="ctrl-btn help-btn"`) {
 		t.Fatal("explorer resource is missing expected embedded app content")
+	}
+	if strings.Contains(appHTML, `id="view-qa"`) || strings.Contains(appHTML, `id="view-skill"`) ||
+		strings.Contains(appHTML, `id="view-governance"`) || strings.Contains(appHTML, `id="view-assembler"`) {
+		t.Fatal("explorer resource includes unused app pages")
+	}
+	themeIndex := strings.Index(appHTML, `id="theme-btn"`)
+	dividerIndex := strings.Index(appHTML, `class="header-divider"`)
+	refreshIndex := strings.Index(appHTML, `id="refresh-btn"`)
+	if themeIndex < 0 || dividerIndex < 0 || refreshIndex < 0 ||
+		themeIndex >= dividerIndex || dividerIndex >= refreshIndex {
+		t.Fatal("theme, divider, and refresh controls are not ordered as expected")
 	}
 }
 

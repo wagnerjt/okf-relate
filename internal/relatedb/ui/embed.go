@@ -38,7 +38,6 @@ func ExplorerHTML() (string, error) {
 	}
 
 	replacer := strings.NewReplacer(
-		"{{INITIAL_VIEW}}", "explorer",
 		"{{APP_CSS}}", neutralizeClosingTag(string(css), "style"),
 		"{{BRIDGE_JS}}", neutralizeClosingTag(string(bridge), "script"),
 		"{{MARKDOWN_JS}}", neutralizeClosingTag(string(markdown), "script"),
