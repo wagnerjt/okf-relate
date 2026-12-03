@@ -41,13 +41,14 @@
   <div class="help-header">
     <div>
       <h2 id="help-title">Graph Help</h2>
-      <p>Inspect the loaded graph shape and read the graph model specification.</p>
+      <p>Inspect the live schema, graph specification, and attested computations.</p>
     </div>
     <button type="button" class="ctrl-btn" id="help-close">Close</button>
   </div>
   <div class="help-tabs" role="tablist" aria-label="Graph help pages">
     <button type="button" class="help-tab active" id="help-tab-live" role="tab" aria-selected="true" aria-controls="help-live-pane">Live schema</button>
-    <button type="button" class="help-tab" id="help-tab-spec" role="tab" aria-selected="false" aria-controls="help-spec-pane">Graph spec &amp; computations</button>
+    <button type="button" class="help-tab" id="help-tab-spec" role="tab" aria-selected="false" aria-controls="help-spec-pane">Graph spec</button>
+    <button type="button" class="help-tab" id="help-tab-computations" role="tab" aria-selected="false" aria-controls="help-computations-pane">Computations</button>
   </div>
   <section id="help-live-pane" role="tabpanel" aria-labelledby="help-tab-live">
     <p class="help-note">Generated from the currently loaded RelateDB graph, in a Neo4j-style schema visualization shape.</p>
@@ -55,6 +56,9 @@
   </section>
   <section id="help-spec-pane" role="tabpanel" aria-labelledby="help-tab-spec" hidden>
     <div id="help-spec-content" class="markdown-body">Loading graph specification...</div>
+  </section>
+  <section id="help-computations-pane" role="tabpanel" aria-labelledby="help-tab-computations" hidden>
+    <div id="help-computations-content" class="markdown-body">Loading computations...</div>
   </section>
 </dialog>
 

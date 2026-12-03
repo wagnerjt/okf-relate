@@ -22,6 +22,7 @@ const (
 	graphResourceURI  = "okf://graph.json"
 	schemaResourceURI = "okf://schema.json"
 	specResourceURI   = "okf://graph-spec"
+	computationsURI   = "okf://computations"
 )
 
 type liveSchemaNode struct {
@@ -189,17 +190,32 @@ func (s *Server) registerMCPAppResources() {
 
 	s.sdkServer.AddResource(&sdk.Resource{
 		URI:         specResourceURI,
-		Name:        "OKF-Relate Graph Help",
+		Name:        "OKF-Relate Graph Specification",
 		MIMEType:    "text/markdown",
-		Description: "Graph specification, Attested Computations, and execution references displayed in the explorer Help section",
+		Description: "Canonical graph specification displayed in the explorer Help section",
 	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
-		markdown, err := embeddedDocs.GraphHelpMarkdown()
-		if err != nil {
-			return nil, fmt.Errorf("build graph help markdown: %w", err)
-		}
 		return &sdk.ReadResourceResult{
 			Contents: []*sdk.ResourceContents{{
 				URI:      specResourceURI,
+				MIMEType: "text/markdown",
+				Text:     embeddedDocs.GraphSpecMarkdown,
+			}},
+		}, nil
+	})
+
+	s.sdkServer.AddResource(&sdk.Resource{
+		URI:         computationsURI,
+		Name:        "OKF-Relate Attested Computations",
+		MIMEType:    "text/markdown",
+		Description: "Embedded attested computations and execution references displayed in the explorer Help section",
+	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		markdown, err := embeddedDocs.GraphComputationsMarkdown()
+		if err != nil {
+			return nil, fmt.Errorf("build computations markdown: %w", err)
+		}
+		return &sdk.ReadResourceResult{
+			Contents: []*sdk.ResourceContents{{
+				URI:      computationsURI,
 				MIMEType: "text/markdown",
 				Text:     markdown,
 			}},

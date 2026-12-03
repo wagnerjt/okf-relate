@@ -505,11 +505,6 @@
       }
       html += '</div>';
     }
-    if (c.sanctionedQuery) {
-      html += '<pre><code id="' + esc(uidPrefix) + '-query">' + esc(c.sanctionedQuery) + '</code></pre>';
-    } else if (c.computationPath) {
-      html += '<div class="muted-note">Computation file reference: <code>' + esc(c.computationPath) + '</code></div>';
-    }
     if (Array.isArray(c.parameters) && c.parameters.length > 0) {
       html += '<div class="param-builder"><strong>Parameters (Preview Only)</strong>';
       c.parameters.forEach(function (p) {
@@ -520,6 +515,11 @@
           '</div>';
       });
       html += '<div class="muted-note" id="' + esc(uidPrefix) + '-preview-out"></div></div>';
+    }
+    if (c.sanctionedQuery) {
+      html += '<div class="computation-viewer"><strong>Read-only computation</strong><pre><code id="' + esc(uidPrefix) + '-query">' + esc(c.sanctionedQuery) + '</code></pre></div>';
+    } else if (c.computationPath) {
+      html += '<div class="computation-viewer"><strong>Read-only computation</strong><div class="muted-note">Computation file reference: <code>' + esc(c.computationPath) + '</code></div></div>';
     }
     html += '</div>';
     return html;
@@ -823,11 +823,14 @@
   function loadHelpResources() {
     var liveContent = document.getElementById('help-live-content');
     var specContent = document.getElementById('help-spec-content');
+    var computationsContent = document.getElementById('help-computations-content');
     liveContent.textContent = 'Loading live schema...';
     specContent.textContent = 'Loading graph specification...';
+    computationsContent.textContent = 'Loading computations...';
     if (!bridge.hasCapability('serverResources')) {
       liveContent.textContent = 'This MCP host does not support server resources.';
       specContent.textContent = 'This MCP host does not support server resources.';
+      computationsContent.textContent = 'This MCP host does not support server resources.';
       return;
     }
 
@@ -845,19 +848,26 @@
     }).catch(function (err) {
       specContent.textContent = 'Could not load graph specification: ' + err.message;
     });
-    Promise.all([schemaRequest, specRequest]).then(function () {
+    var computationsRequest = bridge.readResource('okf://computations').then(function (result) {
+      var computationsText = resourceText(result, 'okf://computations');
+      computationsContent.innerHTML = md.render(computationsText, { idPrefix: 'help-computations-' });
+      bindMarkdownLinks(computationsContent, '');
+    }).catch(function (err) {
+      computationsContent.textContent = 'Could not load computations: ' + err.message;
+    });
+    Promise.all([schemaRequest, specRequest, computationsRequest]).then(function () {
       setPending(false);
     });
   }
 
   function selectHelpPage(page) {
-    var live = page === 'live';
-    document.getElementById('help-live-pane').hidden = !live;
-    document.getElementById('help-spec-pane').hidden = live;
-    document.getElementById('help-tab-live').classList.toggle('active', live);
-    document.getElementById('help-tab-spec').classList.toggle('active', !live);
-    document.getElementById('help-tab-live').setAttribute('aria-selected', live ? 'true' : 'false');
-    document.getElementById('help-tab-spec').setAttribute('aria-selected', live ? 'false' : 'true');
+    var pages = ['live', 'spec', 'computations'];
+    pages.forEach(function (name) {
+      var selected = name === page;
+      document.getElementById('help-' + name + '-pane').hidden = !selected;
+      document.getElementById('help-tab-' + name).classList.toggle('active', selected);
+      document.getElementById('help-tab-' + name).setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
   }
 
   function bindUIEvents() {
@@ -883,6 +893,9 @@
     });
     document.getElementById('help-tab-spec').addEventListener('click', function () {
       selectHelpPage('spec');
+    });
+    document.getElementById('help-tab-computations').addEventListener('click', function () {
+      selectHelpPage('computations');
     });
 
     document.getElementById('theme-btn').addEventListener('click', function () {

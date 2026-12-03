@@ -190,8 +190,19 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 	}
 	if len(specResult.Contents) != 1 || specResult.Contents[0].MIMEType != "text/markdown" ||
 		!strings.Contains(specResult.Contents[0].Text, "## Recommended Graph") ||
-		!strings.Contains(specResult.Contents[0].Text, "(:Bundle)-[:CONTAINS]->(:Concept)") {
+		!strings.Contains(specResult.Contents[0].Text, "(:Bundle)-[:CONTAINS]->(:Concept)") ||
+		strings.Contains(specResult.Contents[0].Text, "## Attested Computations") {
 		t.Fatal("graph specification resource is missing expected Markdown content")
+	}
+
+	computationsResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: computationsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(computationsResult.Contents) != 1 || computationsResult.Contents[0].MIMEType != "text/markdown" ||
+		!strings.Contains(computationsResult.Contents[0].Text, "## Attested Computations") ||
+		!strings.Contains(computationsResult.Contents[0].Text, "## Execution and Attestation References") {
+		t.Fatal("computations resource is missing computation or reference sections")
 	}
 
 	appResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: explorerAppURI})
@@ -202,7 +213,7 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 		t.Fatalf("explorer resource returned unexpected contents: %#v", appResult.Contents)
 	}
 	appHTML := appResult.Contents[0].Text
-	if !containsAll(appHTML, `id="view-explorer"`, "OKFGraph", "okf://graph.json", "okf://schema.json", "okf://graph-spec", `class="ctrl-btn help-btn"`) {
+	if !containsAll(appHTML, `id="view-explorer"`, "OKFGraph", "okf://graph.json", "okf://schema.json", "okf://graph-spec", "okf://computations", `id="help-tab-computations"`, `id="help-computations-pane"`, `class="ctrl-btn help-btn"`) {
 		t.Fatal("explorer resource is missing expected embedded app content")
 	}
 	if strings.Contains(appHTML, `id="view-qa"`) || strings.Contains(appHTML, `id="view-skill"`) ||

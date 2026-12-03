@@ -24,11 +24,10 @@ type conceptMetadata struct {
 	Description string `yaml:"description"`
 }
 
-// GraphHelpMarkdown combines the graph specification with the embedded
-// computation and execution-reference concepts shown in the explorer help.
-func GraphHelpMarkdown() (string, error) {
+// GraphComputationsMarkdown combines embedded graph computations and their
+// execution references for the explorer's Computations section.
+func GraphComputationsMarkdown() (string, error) {
 	var markdown strings.Builder
-	markdown.WriteString(GraphSpecMarkdown)
 
 	computationPaths, err := fs.Glob(attestedDocs, "computations/graph/*.md")
 	if err != nil {
@@ -51,7 +50,7 @@ func GraphHelpMarkdown() (string, error) {
 		}
 
 		if computationCount == 0 {
-			markdown.WriteString("\n\n## Attested Computations\n")
+			markdown.WriteString("## Attested Computations\n")
 		}
 		fmt.Fprintf(&markdown, "\n\n### %s\n\n%s\n\n%s", metadata.Title, metadata.Description, computation)
 		computationCount++
@@ -74,6 +73,15 @@ func GraphHelpMarkdown() (string, error) {
 	}
 
 	return markdown.String(), nil
+}
+
+// GraphHelpMarkdown combines the graph specification and computation reference content.
+func GraphHelpMarkdown() (string, error) {
+	computations, err := GraphComputationsMarkdown()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(GraphSpecMarkdown, "\n") + "\n\n" + computations, nil
 }
 
 func markdownPaths(root string) ([]string, error) {
