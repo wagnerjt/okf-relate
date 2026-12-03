@@ -1,18 +1,40 @@
 services:
   relate-example:
     image: ghcr.io/wagnerjt/okf-relate:latest
+    # Used for devcontainer development and in CI/CD workflows.
     build:
       context: .
       dockerfile: Containerfile
+    working_dir: /workspace
     volumes:
       - ./graph:/app/graph
       - ./testdata:/app/testdata:ro
+      - .:/workspace:ro
+    ports:
+      - "8080:8080"
+    command:
+      - mcp
+      - --bundle
+      - docs/
+      - --port
+      - "8080"
+
+  export-docs:
+    image: ghcr.io/wagnerjt/okf-relate:main
+    build:
+      context: .
+      dockerfile: Containerfile
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    profiles:
+      - export
     command:
       - export
       - relate
       - --bundle
-      - /app/testdata/bundles/sample
+      - docs/
       - --bundle-id
-      - sample
+      - okf-relate-docs
       - --output
-      - /app/graph/my_graph.rl
+      - graph/my_graph.rl

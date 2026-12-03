@@ -4,6 +4,7 @@ RELATE_VERSION ?= v1.5.0
 FFI_DIR := relate-ffi-x86_64-unknown-linux-gnu
 FFI_ARCHIVE := /tmp/relate-ffi-$(RELATE_VERSION).tar.gz
 BIN := bin/okf-relate
+ARGS ?= help
 
 setup:
 	@if [ ! -f "$(FFI_DIR)/librelate_ffi.so" ]; then \
@@ -16,7 +17,7 @@ deps: setup
 	go mod download
 
 fmt:
-	gofmt -w *.go
+	gofmt -w $$(find cmd internal -type f -name '*.go')
 
 fmt-check:
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf "Files need gofmt:\n%s\n" "$$files"; exit 1; fi
@@ -29,10 +30,10 @@ test:
 
 build: setup
 	mkdir -p bin
-	CGO_LDFLAGS="-L$(CURDIR)/$(FFI_DIR)" LD_LIBRARY_PATH="$(CURDIR)/$(FFI_DIR)" go build -o "$(BIN)" .
+	CGO_LDFLAGS="-L$(CURDIR)/$(FFI_DIR)" LD_LIBRARY_PATH="$(CURDIR)/$(FFI_DIR)" go build -o "$(BIN)" ./cmd/okf-relate
 
 run: setup
-	CGO_LDFLAGS="-L$(CURDIR)/$(FFI_DIR)" LD_LIBRARY_PATH="$(CURDIR)/$(FFI_DIR)" go run .
+	CGO_LDFLAGS="-L$(CURDIR)/$(FFI_DIR)" LD_LIBRARY_PATH="$(CURDIR)/$(FFI_DIR)" go run ./cmd/okf-relate $(ARGS)
 
 start: run
 
@@ -56,7 +57,7 @@ help:
 	@printf "  make vet         Run go vet\n"
 	@printf "  make test        Run Go tests\n"
 	@printf "  make build       Build the application\n"
-	@printf "  make run         Run the application locally\n"
+	@printf "  make run ARGS=\"mcp --bundle docs --port 8080\"  Run the CLI locally\n"
 	@printf "  make start       Start the application (alias for make run)\n"
 	@printf "  make check       Run format, vet, and test checks\n"
 	@printf "  make docker-build Build the production container\n"
