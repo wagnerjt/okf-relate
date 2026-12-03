@@ -675,30 +675,57 @@ func conceptLinks(concept *okfbundle.Concept, concepts map[string]*okfbundle.Con
 		}
 		rawTarget := strings.TrimSpace(remaining[:end])
 		remaining = remaining[end+1:]
-		if strings.HasPrefix(rawTarget, "<") && strings.HasSuffix(rawTarget, ">") {
-			rawTarget = strings.TrimSuffix(strings.TrimPrefix(rawTarget, "<"), ">")
+		if link, ok := resolveConceptLink(rawTarget, concept.Path, concepts); ok {
+			links = append(links, link)
 		}
-		parsed, err := url.Parse(rawTarget)
-		if err != nil || parsed.Scheme != "" || parsed.Host != "" {
-			continue
-		}
+	}
 
-		targetPath := parsed.Path
-		if targetPath == "" {
-			targetPath = concept.Path
-		} else if strings.HasPrefix(targetPath, "/") {
-			targetPath = strings.TrimPrefix(targetPath, "/")
-		} else {
-			targetPath = path.Join(path.Dir(concept.Path), targetPath)
-		}
-		targetPath = path.Clean(targetPath)
-		if targetPath == ".." || strings.HasPrefix(targetPath, "../") {
-			continue
-		}
-		targetID := strings.TrimSuffix(targetPath, ".md")
-		if _, ok := concepts[targetID]; ok {
-			links = append(links, conceptLink{targetID: targetID, fragment: parsed.Fragment})
+	references := []string{concept.Frontmatter.Computation}
+	if executor := concept.Frontmatter.Executor; executor != nil {
+		references = append(references, executor.Resource)
+	}
+	if attester := concept.Frontmatter.Attester; attester != nil {
+		references = append(references, attester.Resource)
+	}
+	for _, source := range concept.Frontmatter.Sources {
+		references = append(references, source.Resource)
+	}
+	for _, reference := range references {
+		if link, ok := resolveConceptLink(reference, concept.Path, concepts); ok {
+			links = append(links, link)
 		}
 	}
 	return links
+}
+
+func resolveConceptLink(rawTarget, sourcePath string, concepts map[string]*okfbundle.Concept) (conceptLink, bool) {
+	rawTarget = strings.TrimSpace(rawTarget)
+	if rawTarget == "" {
+		return conceptLink{}, false
+	}
+	if strings.HasPrefix(rawTarget, "<") && strings.HasSuffix(rawTarget, ">") {
+		rawTarget = strings.TrimSuffix(strings.TrimPrefix(rawTarget, "<"), ">")
+	}
+	parsed, err := url.Parse(rawTarget)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" {
+		return conceptLink{}, false
+	}
+
+	targetPath := parsed.Path
+	if targetPath == "" {
+		targetPath = sourcePath
+	} else if strings.HasPrefix(targetPath, "/") {
+		targetPath = strings.TrimPrefix(targetPath, "/")
+	} else {
+		targetPath = path.Join(path.Dir(sourcePath), targetPath)
+	}
+	targetPath = path.Clean(targetPath)
+	if targetPath == ".." || strings.HasPrefix(targetPath, "../") {
+		return conceptLink{}, false
+	}
+	targetID := strings.TrimSuffix(targetPath, ".md")
+	if _, ok := concepts[targetID]; !ok {
+		return conceptLink{}, false
+	}
+	return conceptLink{targetID: targetID, fragment: parsed.Fragment}, true
 }

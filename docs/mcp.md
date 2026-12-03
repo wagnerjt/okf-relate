@@ -65,10 +65,12 @@ status, trust tier, citations, resolved computation query, and full-text
 search text.
 
 Each concept is connected to its bundle with `CONTAINS`. Resolvable local
-Markdown links between concepts become directed `LINKS_TO` relationships;
-the link fragment is retained as a relationship property. The importer also
-creates a full-text index named `concept_search` over each concept's
-`searchText`, assembled from its ID, title, description, tags, and body.
+Markdown links and attested-computation paths declared by `computation`,
+`executor.resource`, `attester.resource`, and `sources[].resource` become
+directed `LINKS_TO` relationships; link fragments are retained as a
+relationship property. The importer also creates a full-text index named
+`concept_search` over each concept's `searchText`, assembled from its ID, title,
+description, tags, and body.
 
 The file watcher monitors Markdown files below the bundle directory. On a
 create, write, or remove event it reparses the bundle and builds a replacement

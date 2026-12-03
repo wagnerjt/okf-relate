@@ -6,8 +6,80 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abcubed3/okf/pkg/bundle"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestMCPAppGraphResourceIncludesAttestedReferenceEdges(t *testing.T) {
+	testBundle := &bundle.Bundle{
+		Title: "Test bundle",
+		Concepts: map[string]*bundle.Concept{
+			"computations/filter-by-status": {
+				ID:   "computations/filter-by-status",
+				Path: "computations/filter-by-status.md",
+				Frontmatter: bundle.Frontmatter{
+					Type:        "Attested Computation",
+					Computation: "/computations/graph/filter-by-status-query.md",
+					Executor:    &bundle.Executor{Resource: "/references/executors/relate-cypher.md"},
+					Attester:    &bundle.Attester{Resource: "/references/attesters/relate-query-receipt.md"},
+					Sources:     []bundle.Source{{ID: "graph-spec", Resource: "/references/specs/graph-model.md"}},
+				},
+			},
+			"computations/graph/filter-by-status-query": {
+				ID: "computations/graph/filter-by-status-query", Path: "computations/graph/filter-by-status-query.md",
+				Frontmatter: bundle.Frontmatter{Type: "Computation"},
+			},
+			"references/executors/relate-cypher": {
+				ID: "references/executors/relate-cypher", Path: "references/executors/relate-cypher.md",
+				Frontmatter: bundle.Frontmatter{Type: "Executor"},
+			},
+			"references/attesters/relate-query-receipt": {
+				ID: "references/attesters/relate-query-receipt", Path: "references/attesters/relate-query-receipt.md",
+				Frontmatter: bundle.Frontmatter{Type: "Attester"},
+			},
+			"references/specs/graph-model": {
+				ID: "references/specs/graph-model", Path: "references/specs/graph-model.md",
+				Frontmatter: bundle.Frontmatter{Type: "Specification"},
+			},
+		},
+	}
+	database, err := openBundleStore(testBundle, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+
+	conn, err := database.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	payload, err := buildGraphResourcePayload(conn, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Edges) != 4 {
+		t.Fatalf("got %d graph resource edges, want 4: %#v", len(payload.Edges), payload.Edges)
+	}
+	targets := make(map[string]bool)
+	for _, edge := range payload.Edges {
+		if edge.From != "computations/filter-by-status" {
+			t.Errorf("edge starts at %q, want computations/filter-by-status", edge.From)
+		}
+		targets[edge.To] = true
+	}
+	for _, target := range []string{
+		"computations/graph/filter-by-status-query",
+		"references/executors/relate-cypher",
+		"references/attesters/relate-query-receipt",
+		"references/specs/graph-model",
+	} {
+		if !targets[target] {
+			t.Errorf("graph resource is missing edge to %q", target)
+		}
+	}
+}
 
 func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 	server, err := NewMCPServer(bundlePath)

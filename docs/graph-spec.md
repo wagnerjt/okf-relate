@@ -377,9 +377,12 @@ Keep parsing separate from persistence:
 The current example in [`main.go`](../main.go) implements the initial
 Bundle/Concept slice of this model for `testdata/bundles/sample`: it upserts
 Bundle and Concept nodes, `CONTAINS` relationships, and resolvable local
-Markdown `LINKS_TO` relationships. It stores parsed frontmatter as YAML and the
-parsed body, but does not yet retain byte-for-byte source Markdown or implement
-provenance, verification, parameter, path-field, and asset relationships.
+Markdown `LINKS_TO` relationships. Resolvable `computation`,
+`executor.resource`, `attester.resource`, and `sources[].resource` paths also
+become generic `LINKS_TO` relationships; their distinct relationship types
+remain unimplemented. It stores parsed frontmatter as YAML and the parsed body,
+but does not yet retain byte-for-byte source Markdown or implement provenance,
+verification, parameter, and asset relationships.
 Constraints, timestamp normalization, and atomic stale-relationship cleanup
 also remain future work; the current code should be treated as an example,
 not a complete importer.
