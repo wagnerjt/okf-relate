@@ -10,6 +10,7 @@ import (
 	"github.com/abcubed3/okf/pkg/bundle"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	relate "github.com/relatedb/relate/clients/go"
+	embeddedDocs "github.com/wagnerjt/okf-relate/docs"
 	"github.com/wagnerjt/okf-relate/internal/relatedb/ui"
 	"gopkg.in/yaml.v3"
 )
@@ -19,7 +20,26 @@ const (
 	mcpAppMIMEType    = "text/html;profile=mcp-app"
 	explorerAppURI    = "ui://okf/explorer"
 	graphResourceURI  = "okf://graph.json"
+	schemaResourceURI = "okf://schema.json"
+	specResourceURI   = "okf://graph-spec"
 )
+
+type liveSchemaNode struct {
+	Label string `json:"label"`
+	Count int64  `json:"count"`
+}
+
+type liveSchemaRelationship struct {
+	Type  string `json:"type"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Count int64  `json:"count"`
+}
+
+type liveGraphSchema struct {
+	Nodes         []liveSchemaNode         `json:"nodes"`
+	Relationships []liveSchemaRelationship `json:"relationships"`
+}
 
 type graphResourceNode struct {
 	ID           string   `json:"id"`
@@ -134,6 +154,111 @@ func (s *Server) registerMCPAppResources() {
 			}},
 		}, nil
 	})
+
+	s.sdkServer.AddResource(&sdk.Resource{
+		URI:         schemaResourceURI,
+		Name:        "OKF-Relate Live Graph Schema",
+		MIMEType:    "application/json",
+		Description: "Live node-label and relationship summary generated from the RelateDB graph",
+	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+
+		conn, err := s.database.Connect()
+		if err != nil {
+			return nil, fmt.Errorf("connect to Relate graph: %w", err)
+		}
+		defer conn.Close()
+
+		schema, err := buildLiveGraphSchema(conn, mcpBundleID)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(schema)
+		if err != nil {
+			return nil, fmt.Errorf("marshal live graph schema: %w", err)
+		}
+		return &sdk.ReadResourceResult{
+			Contents: []*sdk.ResourceContents{{
+				URI:      schemaResourceURI,
+				MIMEType: "application/json",
+				Text:     string(raw),
+			}},
+		}, nil
+	})
+
+	s.sdkServer.AddResource(&sdk.Resource{
+		URI:         specResourceURI,
+		Name:        "OKF-Relate Graph Specification",
+		MIMEType:    "text/markdown",
+		Description: "Canonical graph specification displayed in the explorer Help section",
+	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		return &sdk.ReadResourceResult{
+			Contents: []*sdk.ResourceContents{{
+				URI:      specResourceURI,
+				MIMEType: "text/markdown",
+				Text:     embeddedDocs.GraphSpecMarkdown,
+			}},
+		}, nil
+	})
+}
+
+func buildLiveGraphSchema(conn *relate.Connection, bundleID string) (liveGraphSchema, error) {
+	bundleCount, err := queryGraphCount(conn, `
+		MATCH (b:Bundle {bundleId: $bundleId})
+		RETURN count(b)
+	`, bundleID)
+	if err != nil {
+		return liveGraphSchema{}, fmt.Errorf("count Bundle nodes: %w", err)
+	}
+	conceptCount, err := queryGraphCount(conn, `
+		MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(c:Concept)
+		RETURN count(c)
+	`, bundleID)
+	if err != nil {
+		return liveGraphSchema{}, fmt.Errorf("count Concept nodes: %w", err)
+	}
+	containsCount, err := queryGraphCount(conn, `
+		MATCH (b:Bundle {bundleId: $bundleId})-[r:CONTAINS]->(c:Concept)
+		RETURN count(r)
+	`, bundleID)
+	if err != nil {
+		return liveGraphSchema{}, fmt.Errorf("count CONTAINS relationships: %w", err)
+	}
+	linksToCount, err := queryGraphCount(conn, `
+		MATCH (source:Concept)-[r:LINKS_TO]->(target:Concept)
+		WHERE source.bundleId = $bundleId AND target.bundleId = $bundleId
+		RETURN count(r)
+	`, bundleID)
+	if err != nil {
+		return liveGraphSchema{}, fmt.Errorf("count LINKS_TO relationships: %w", err)
+	}
+
+	return liveGraphSchema{
+		Nodes: []liveSchemaNode{
+			{Label: "Bundle", Count: bundleCount},
+			{Label: "Concept", Count: conceptCount},
+		},
+		Relationships: []liveSchemaRelationship{
+			{Type: "CONTAINS", From: "Bundle", To: "Concept", Count: containsCount},
+			{Type: "LINKS_TO", From: "Concept", To: "Concept", Count: linksToCount},
+		},
+	}, nil
+}
+
+func queryGraphCount(conn *relate.Connection, query, bundleID string) (int64, error) {
+	result, err := conn.QueryParams(query, map[string]any{"bundleId": bundleID})
+	if err != nil {
+		return 0, err
+	}
+	if len(result.Rows) != 1 || len(result.Rows[0]) != 1 {
+		return 0, fmt.Errorf("count query returned %d rows; want exactly one row and one column", len(result.Rows))
+	}
+	count, ok := result.Rows[0][0].(int64)
+	if !ok {
+		return 0, fmt.Errorf("count query returned %T; want int64", result.Rows[0][0])
+	}
+	return count, nil
 }
 
 func buildGraphResourcePayload(conn *relate.Connection, bundleID string) (graphResourcePayload, error) {

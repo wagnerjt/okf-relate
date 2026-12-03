@@ -1184,3 +1184,124 @@ code, pre {
   .explorer-main { flex-direction: column; }
   .graph-pane { border-right: none; border-bottom: 1px solid var(--border); min-height: 220px; }
 }
+
+.help-dialog {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.25);
+  width: min(940px, calc(100vw - 32px));
+  max-height: min(86vh, 900px);
+  margin: auto;
+  padding: 18px;
+  overflow: auto;
+}
+
+.help-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.help-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.help-header h2 {
+  font-size: 17px;
+}
+
+.help-header p,
+.help-note {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.help-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 0;
+}
+
+.help-tab {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 10px;
+}
+
+.help-tab.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.help-live-content {
+  display: grid;
+  gap: 14px;
+  padding: 14px 0;
+}
+
+.schema-node-list,
+.schema-relationship-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.schema-node-card,
+.schema-relationship-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+.schema-node-card {
+  min-width: 140px;
+  display: grid;
+  gap: 4px;
+}
+
+.schema-node-card strong,
+.schema-endpoint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--accent);
+}
+
+.schema-node-card span,
+.schema-relationship-count {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.schema-relationship-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.schema-relationship-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+}
+
+#help-spec-pane {
+  max-height: 65vh;
+  overflow: auto;
+  padding: 8px 4px;
+}
+
+@media (max-width: 600px) {
+  .help-dialog { padding: 12px; }
+  .schema-relationship-card { width: 100%; }
+}

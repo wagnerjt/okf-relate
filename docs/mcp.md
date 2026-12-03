@@ -83,6 +83,10 @@ the old database after active requests finish.
   followed by its body.
 - `okf://graph.json` returns bundle metadata, concept nodes, `LINKS_TO` edges,
   and type/tag facets from RelateDB.
+- `okf://schema.json` returns the live `Bundle` and `Concept` labels and
+  `CONTAINS`/`LINKS_TO` relationship counts for the loaded graph.
+- `okf://graph-spec` serves the canonical `docs/graph-spec.md` document as
+  Markdown, independent of which OKF bundle is loaded.
 - `ui://okf/explorer` serves the interactive MCP App graph explorer.
 
 The Markdown and graph resources query the in-memory Relate graph for each
@@ -121,6 +125,12 @@ another app render.
 
 The embedded explorer UI is adapted from [OKF-Go's MCP Apps implementation](https://github.com/abcubed3/okf/commit/491944d6faced22c6f2954a83a1d15c330b4f7da)
 and distributed under Apache-2.0, matching the upstream license.
+
+The explorer's Help dialog displays a live, Neo4j-style schema summary from
+`okf://schema.json` alongside a rendered copy of the canonical graph
+specification from `okf://graph-spec`. The live summary reflects the currently
+implemented graph model; the specification also documents planned node and
+relationship types that the importer does not yet create.
 
 `list_concepts`, `search_concepts`, and `get_concept` query the
 `(:Bundle)-[:CONTAINS]->(:Concept)` model. The main list query is:

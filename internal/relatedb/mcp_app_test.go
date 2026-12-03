@@ -94,6 +94,34 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 		t.Fatal("graph resource does not include tables/users")
 	}
 
+	schemaResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: schemaResourceURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema liveGraphSchema
+	if err := json.Unmarshal([]byte(schemaResult.Contents[0].Text), &schema); err != nil {
+		t.Fatalf("decode live schema resource: %v", err)
+	}
+	if len(schema.Nodes) != 2 || schema.Nodes[0].Label != "Bundle" || schema.Nodes[0].Count != 1 ||
+		schema.Nodes[1].Label != "Concept" || schema.Nodes[1].Count == 0 {
+		t.Fatalf("unexpected live schema nodes: %#v", schema.Nodes)
+	}
+	if len(schema.Relationships) != 2 || schema.Relationships[0].Type != "CONTAINS" ||
+		schema.Relationships[0].Count != int64(len(graph.Nodes)) ||
+		schema.Relationships[1].Type != "LINKS_TO" || schema.Relationships[1].Count != 6 {
+		t.Fatalf("unexpected live schema relationships: %#v", schema.Relationships)
+	}
+
+	specResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: specResourceURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(specResult.Contents) != 1 || specResult.Contents[0].MIMEType != "text/markdown" ||
+		!strings.Contains(specResult.Contents[0].Text, "## Recommended Graph") ||
+		!strings.Contains(specResult.Contents[0].Text, "(:Bundle)-[:CONTAINS]->(:Concept)") {
+		t.Fatal("graph specification resource is missing expected Markdown content")
+	}
+
 	appResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: explorerAppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +129,7 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 	if len(appResult.Contents) != 1 || appResult.Contents[0].MIMEType != mcpAppMIMEType {
 		t.Fatalf("explorer resource returned unexpected contents: %#v", appResult.Contents)
 	}
-	if text := appResult.Contents[0].Text; !containsAll(text, `data-initial-view="explorer"`, "OKFGraph", "okf://graph.json") {
+	if text := appResult.Contents[0].Text; !containsAll(text, `data-initial-view="explorer"`, "OKFGraph", "okf://graph.json", "okf://schema.json", "okf://graph-spec", `id="help-btn"`) {
 		t.Fatal("explorer resource is missing expected embedded app content")
 	}
 }

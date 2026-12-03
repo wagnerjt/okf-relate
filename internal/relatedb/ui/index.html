@@ -27,6 +27,7 @@
   <div class="header-actions">
     <span class="pending-badge" id="pending-badge" hidden>Loading...</span>
     <button type="button" class="ctrl-btn" id="refresh-btn" title="Reload bundle graph from server">Refresh</button>
+    <button type="button" class="ctrl-btn" id="help-btn" aria-haspopup="dialog">Help</button>
     <button type="button" class="icon-btn" id="theme-btn" title="Toggle light/dark theme" aria-label="Toggle theme">
       <svg id="sun-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden>
         <circle cx="12" cy="12" r="4"/>
@@ -40,6 +41,27 @@
 </header>
 
 <div class="toast-banner" id="toast-banner" hidden></div>
+
+<dialog class="help-dialog" id="help-dialog" aria-labelledby="help-title">
+  <div class="help-header">
+    <div>
+      <h2 id="help-title">Graph Help</h2>
+      <p>Inspect the loaded graph shape and read the graph model specification.</p>
+    </div>
+    <button type="button" class="ctrl-btn" id="help-close">Close</button>
+  </div>
+  <div class="help-tabs" role="tablist" aria-label="Graph help pages">
+    <button type="button" class="help-tab active" id="help-tab-live" role="tab" aria-selected="true" aria-controls="help-live-pane">Live schema</button>
+    <button type="button" class="help-tab" id="help-tab-spec" role="tab" aria-selected="false" aria-controls="help-spec-pane">Graph specification</button>
+  </div>
+  <section id="help-live-pane" role="tabpanel" aria-labelledby="help-tab-live">
+    <p class="help-note">Generated from the currently loaded RelateDB graph, in a Neo4j-style schema visualization shape.</p>
+    <div id="help-live-content" class="help-live-content">Loading live schema...</div>
+  </section>
+  <section id="help-spec-pane" role="tabpanel" aria-labelledby="help-tab-spec" hidden>
+    <div id="help-spec-content" class="markdown-body">Loading graph specification...</div>
+  </section>
+</dialog>
 
 <main class="view-container">
 

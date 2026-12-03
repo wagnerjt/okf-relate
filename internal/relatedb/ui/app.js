@@ -1264,6 +1264,83 @@
     }
   }
 
+  function resourceText(result, uri) {
+    if (!result || !Array.isArray(result.contents) || !result.contents[0] ||
+        typeof result.contents[0].text !== 'string') {
+      throw new Error('Empty resource response for ' + uri);
+    }
+    return result.contents[0].text;
+  }
+
+  function renderLiveGraphSchema(schema) {
+    var nodes = Array.isArray(schema.nodes) ? schema.nodes : [];
+    var relationships = Array.isArray(schema.relationships) ? schema.relationships : [];
+    var nodeHTML = nodes.map(function (node) {
+      return '<div class="schema-node-card"><strong>:' + esc(node.label) + '</strong>' +
+        '<span>' + esc(node.count) + (Number(node.count) === 1 ? ' node' : ' nodes') + '</span></div>';
+    }).join('');
+    var relationshipHTML = relationships.map(function (relationship) {
+      var count = Number(relationship.count) || 0;
+      return '<div class="schema-relationship-card">' +
+        '<span class="schema-endpoint">(:' + esc(relationship.from) + ')</span>' +
+        '<span class="schema-relationship-name">-[:' + esc(relationship.type) + ']-&gt;</span>' +
+        '<span class="schema-endpoint">(:' + esc(relationship.to) + ')</span>' +
+        '<span class="schema-relationship-count">' + esc(count) +
+        (count === 1 ? ' relationship' : ' relationships') + '</span></div>';
+    }).join('');
+    return '<div><h3>Node labels</h3><div class="schema-node-list">' +
+      (nodeHTML || '<p class="muted-note">No nodes in this graph.</p>') +
+      '</div></div><div><h3>Relationships</h3><div class="schema-relationship-list">' +
+      (relationshipHTML || '<p class="muted-note">No relationships in this graph.</p>') +
+      '</div></div>';
+  }
+
+  function stripDocumentFrontmatter(markdown) {
+    if (markdown.indexOf('---') !== 0) return markdown;
+    var end = markdown.indexOf('\n---\n', 3);
+    return end === -1 ? markdown : markdown.slice(end + 5);
+  }
+
+  function loadHelpResources() {
+    var liveContent = document.getElementById('help-live-content');
+    var specContent = document.getElementById('help-spec-content');
+    liveContent.textContent = 'Loading live schema...';
+    specContent.textContent = 'Loading graph specification...';
+    if (!bridge.hasCapability('serverResources')) {
+      liveContent.textContent = 'This MCP host does not support server resources.';
+      specContent.textContent = 'This MCP host does not support server resources.';
+      return;
+    }
+
+    setPending(true, 'Loading graph help...');
+    var schemaRequest = bridge.readResource('okf://schema.json').then(function (result) {
+      var schema = JSON.parse(resourceText(result, 'okf://schema.json'));
+      liveContent.innerHTML = renderLiveGraphSchema(schema);
+    }).catch(function (err) {
+      liveContent.textContent = 'Could not load live graph schema: ' + err.message;
+    });
+    var specRequest = bridge.readResource('okf://graph-spec').then(function (result) {
+      var specText = resourceText(result, 'okf://graph-spec');
+      specContent.innerHTML = md.render(stripDocumentFrontmatter(specText), { idPrefix: 'help-spec-' });
+      bindMarkdownLinks(specContent, '');
+    }).catch(function (err) {
+      specContent.textContent = 'Could not load graph specification: ' + err.message;
+    });
+    Promise.all([schemaRequest, specRequest]).then(function () {
+      setPending(false);
+    });
+  }
+
+  function selectHelpPage(page) {
+    var live = page === 'live';
+    document.getElementById('help-live-pane').hidden = !live;
+    document.getElementById('help-spec-pane').hidden = live;
+    document.getElementById('help-tab-live').classList.toggle('active', live);
+    document.getElementById('help-tab-spec').classList.toggle('active', !live);
+    document.getElementById('help-tab-live').setAttribute('aria-selected', live ? 'true' : 'false');
+    document.getElementById('help-tab-spec').setAttribute('aria-selected', live ? 'false' : 'true');
+  }
+
   function bindUIEvents() {
     var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
     tabButtons.forEach(function (btn, idx) {
@@ -1292,6 +1369,22 @@
         if (state.activeConceptId) inspectConcept(state.activeConceptId);
         if (state.activeView === 'governance') runValidation();
       });
+    });
+
+    document.getElementById('help-btn').addEventListener('click', function () {
+      var dialog = document.getElementById('help-dialog');
+      if (!dialog.open) dialog.showModal();
+      selectHelpPage('live');
+      loadHelpResources();
+    });
+    document.getElementById('help-close').addEventListener('click', function () {
+      document.getElementById('help-dialog').close();
+    });
+    document.getElementById('help-tab-live').addEventListener('click', function () {
+      selectHelpPage('live');
+    });
+    document.getElementById('help-tab-spec').addEventListener('click', function () {
+      selectHelpPage('spec');
     });
 
     document.getElementById('theme-btn').addEventListener('click', function () {
