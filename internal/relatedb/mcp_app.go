@@ -1,0 +1,219 @@
+package relatedb
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/abcubed3/okf/pkg/bundle"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	relate "github.com/relatedb/relate/clients/go"
+	"github.com/wagnerjt/okf-relate/internal/relatedb/ui"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	mcpAppExtensionID = "io.modelcontextprotocol/ui"
+	mcpAppMIMEType    = "text/html;profile=mcp-app"
+	explorerAppURI    = "ui://okf/explorer"
+	graphResourceURI  = "okf://graph.json"
+)
+
+type graphResourceNode struct {
+	ID           string   `json:"id"`
+	Type         string   `json:"type"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Tags         []string `json:"tags,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	TrustTier    string   `json:"trust_tier,omitempty"`
+	SupersededBy string   `json:"superseded_by,omitempty"`
+	Stale        bool     `json:"stale"`
+	StaleAfter   string   `json:"stale_after,omitempty"`
+	Runtime      string   `json:"runtime,omitempty"`
+}
+
+type graphResourceEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type graphResourcePayload struct {
+	Title       string              `json:"title"`
+	Description string              `json:"description,omitempty"`
+	OKFVersion  string              `json:"okf_version,omitempty"`
+	License     string              `json:"license,omitempty"`
+	Nodes       []graphResourceNode `json:"nodes"`
+	Edges       []graphResourceEdge `json:"edges"`
+	Types       []string            `json:"types"`
+	Tags        []string            `json:"tags"`
+}
+
+func mcpAppToolMeta() sdk.Meta {
+	return sdk.Meta{
+		"ui": map[string]any{
+			"resourceUri": explorerAppURI,
+			"visibility":  []string{"model", "app"},
+		},
+	}
+}
+
+func mcpAppVisibleToolMeta() sdk.Meta {
+	return sdk.Meta{
+		"ui": map[string]any{
+			"visibility": []string{"model", "app"},
+		},
+	}
+}
+
+func mcpAppResourceMeta() sdk.Meta {
+	return sdk.Meta{
+		"ui": map[string]any{
+			"prefersBorder": true,
+			"csp": map[string]any{
+				"resourceDomains": []string{},
+				"connectDomains":  []string{},
+				"frameDomains":    []string{},
+			},
+		},
+	}
+}
+
+func (s *Server) registerMCPAppResources() {
+	s.sdkServer.AddResource(&sdk.Resource{
+		URI:         explorerAppURI,
+		Name:        "OKF-Relate Knowledge Explorer",
+		MIMEType:    mcpAppMIMEType,
+		Description: "Interactive RelateDB-backed OKF concept graph explorer",
+		Meta:        mcpAppResourceMeta(),
+	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		html, err := ui.ExplorerHTML()
+		if err != nil {
+			return nil, err
+		}
+		return &sdk.ReadResourceResult{
+			Contents: []*sdk.ResourceContents{{
+				URI:      explorerAppURI,
+				MIMEType: mcpAppMIMEType,
+				Text:     html,
+				Meta:     mcpAppResourceMeta(),
+			}},
+		}, nil
+	})
+
+	s.sdkServer.AddResource(&sdk.Resource{
+		URI:         graphResourceURI,
+		Name:        "OKF-Relate Graph JSON",
+		MIMEType:    "application/json",
+		Description: "Concept nodes, links, and facets queried from the RelateDB graph",
+	}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+
+		conn, err := s.database.Connect()
+		if err != nil {
+			return nil, fmt.Errorf("connect to Relate graph: %w", err)
+		}
+		defer conn.Close()
+
+		payload, err := buildGraphResourcePayload(conn, mcpBundleID)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return nil, fmt.Errorf("marshal Relate graph resource: %w", err)
+		}
+		return &sdk.ReadResourceResult{
+			Contents: []*sdk.ResourceContents{{
+				URI:      graphResourceURI,
+				MIMEType: "application/json",
+				Text:     string(raw),
+			}},
+		}, nil
+	})
+}
+
+func buildGraphResourcePayload(conn *relate.Connection, bundleID string) (graphResourcePayload, error) {
+	storedBundle, found, err := queryStoredBundle(conn, bundleID)
+	if err != nil {
+		return graphResourcePayload{}, err
+	}
+	if !found {
+		return graphResourcePayload{}, fmt.Errorf("bundle %q not found", bundleID)
+	}
+	concepts, err := queryStoredConcepts(conn, bundleID, "")
+	if err != nil {
+		return graphResourcePayload{}, err
+	}
+	links, err := queryStoredGraphLinks(conn, bundleID)
+	if err != nil {
+		return graphResourcePayload{}, err
+	}
+
+	payload := graphResourcePayload{
+		Title:       storedBundle.Title,
+		Description: storedBundle.Description,
+		OKFVersion:  storedBundle.OKFVersion,
+		License:     storedBundle.License,
+		Nodes:       make([]graphResourceNode, 0, len(concepts)),
+		Edges:       make([]graphResourceEdge, 0),
+		Types:       make([]string, 0),
+		Tags:        make([]string, 0),
+	}
+	typeSet := make(map[string]bool)
+	tagSet := make(map[string]bool)
+	included := make(map[string]bool, len(concepts))
+	now := time.Now()
+	for _, concept := range concepts {
+		var frontmatter bundle.Frontmatter
+		if err := yaml.Unmarshal([]byte(concept.FrontmatterYAML), &frontmatter); err != nil {
+			return graphResourcePayload{}, fmt.Errorf("decode frontmatter for concept %q: %w", concept.ID, err)
+		}
+		source := &bundle.Concept{Frontmatter: frontmatter}
+		runtime := frontmatter.Runtime
+		if runtime == "" && frontmatter.Attestation != nil {
+			runtime = frontmatter.Attestation.Executor
+		}
+		payload.Nodes = append(payload.Nodes, graphResourceNode{
+			ID:           concept.ID,
+			Type:         concept.Type,
+			Title:        concept.Title,
+			Description:  concept.Description,
+			Tags:         concept.Tags,
+			Status:       concept.Status,
+			TrustTier:    concept.TrustTier,
+			SupersededBy: concept.SupersededBy,
+			Stale:        source.IsStale(now),
+			StaleAfter:   frontmatter.StaleAfter,
+			Runtime:      runtime,
+		})
+		included[concept.ID] = true
+		if concept.Type != "" {
+			typeSet[concept.Type] = true
+		}
+		for _, tag := range concept.Tags {
+			if tag != "" {
+				tagSet[tag] = true
+			}
+		}
+	}
+	for _, concept := range concepts {
+		for _, targetID := range links[concept.ID] {
+			if included[targetID] {
+				payload.Edges = append(payload.Edges, graphResourceEdge{From: concept.ID, To: targetID})
+			}
+		}
+	}
+	for conceptType := range typeSet {
+		payload.Types = append(payload.Types, conceptType)
+	}
+	for tag := range tagSet {
+		payload.Tags = append(payload.Tags, tag)
+	}
+	sort.Strings(payload.Types)
+	sort.Strings(payload.Tags)
+	return payload, nil
+}

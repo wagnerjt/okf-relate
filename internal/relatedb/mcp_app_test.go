@@ -1,0 +1,116 @@
+package relatedb
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
+	server, err := NewMCPServer(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	serverTransport, clientTransport := sdk.NewInMemoryTransports()
+	serverSession, err := server.sdkServer.Connect(context.Background(), serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverSession.Close()
+
+	client := sdk.NewClient(&sdk.Implementation{Name: "test-client", Version: "1.0"}, nil)
+	clientSession, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientSession.Close()
+	if _, ok := clientSession.InitializeResult().Capabilities.Extensions[mcpAppExtensionID]; !ok {
+		t.Fatal("server did not advertise the MCP Apps extension")
+	}
+
+	tools, err := clientSession.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		wantTrigger := tool.Name == "list_concepts" || tool.Name == "search_concepts"
+		wantAppVisible := wantTrigger || tool.Name == "get_concept"
+		uiMeta, hasUI := tool.Meta["ui"].(map[string]any)
+		if hasUI != wantAppVisible {
+			t.Errorf("tool %q has MCP App metadata = %t, want %t", tool.Name, hasUI, wantAppVisible)
+		}
+		if !hasUI {
+			continue
+		}
+		resourceURI, triggersUI := uiMeta["resourceUri"]
+		if triggersUI != wantTrigger {
+			t.Errorf("tool %q has UI resource trigger = %t, want %t", tool.Name, triggersUI, wantTrigger)
+		}
+		if wantTrigger {
+			if resourceURI != explorerAppURI {
+				t.Errorf("tool %q UI resource is %v, want %q", tool.Name, resourceURI, explorerAppURI)
+			}
+		}
+		if tool.Name == "get_concept" {
+			if _, triggersUI := uiMeta["resourceUri"]; triggersUI {
+				t.Errorf("get_concept unexpectedly opens the MCP App")
+			}
+		}
+		if wantTrigger || tool.Name == "get_concept" {
+			visibility, ok := uiMeta["visibility"].([]any)
+			if !ok || len(visibility) != 2 || visibility[0] != "model" || visibility[1] != "app" {
+				t.Errorf("tool %q UI visibility is %v, want [model app]", tool.Name, uiMeta["visibility"])
+			}
+		}
+	}
+
+	graphResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: graphResourceURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(graphResult.Contents) != 1 {
+		t.Fatalf("graph resource returned %d contents, want 1", len(graphResult.Contents))
+	}
+	var graph graphResourcePayload
+	if err := json.Unmarshal([]byte(graphResult.Contents[0].Text), &graph); err != nil {
+		t.Fatalf("decode graph resource: %v", err)
+	}
+	if len(graph.Nodes) == 0 || len(graph.Edges) != 6 {
+		t.Fatalf("graph resource has %d nodes and %d edges, want nodes and 6 edges", len(graph.Nodes), len(graph.Edges))
+	}
+	foundUserNode := false
+	for _, node := range graph.Nodes {
+		if node.ID == "tables/users" {
+			foundUserNode = true
+			break
+		}
+	}
+	if !foundUserNode {
+		t.Fatal("graph resource does not include tables/users")
+	}
+
+	appResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: explorerAppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(appResult.Contents) != 1 || appResult.Contents[0].MIMEType != mcpAppMIMEType {
+		t.Fatalf("explorer resource returned unexpected contents: %#v", appResult.Contents)
+	}
+	if text := appResult.Contents[0].Text; !containsAll(text, `data-initial-view="explorer"`, "OKFGraph", "okf://graph.json") {
+		t.Fatal("explorer resource is missing expected embedded app content")
+	}
+}
+
+func containsAll(text string, snippets ...string) bool {
+	for _, snippet := range snippets {
+		if !strings.Contains(text, snippet) {
+			return false
+		}
+	}
+	return true
+}

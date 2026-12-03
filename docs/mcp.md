@@ -81,10 +81,13 @@ the old database after active requests finish.
   and its contained concepts.
 - `okf://concept/{+id}` returns the stored concept as Markdown frontmatter
   followed by its body.
+- `okf://graph.json` returns bundle metadata, concept nodes, `LINKS_TO` edges,
+  and type/tag facets from RelateDB.
+- `ui://okf/explorer` serves the interactive MCP App graph explorer.
 
-Both resources query the in-memory Relate graph for each read. A missing
-bundle or concept, a failed connection, or a query/decode error is returned
-to the MCP client.
+The Markdown and graph resources query the in-memory Relate graph for each
+read. A missing bundle or concept, a failed connection, or a query/decode error
+is returned to the MCP client.
 
 ## MCP tools
 
@@ -99,6 +102,25 @@ status, trust tier, and replacement ID where present.
 | `get_concept`        | `id`                                              | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations.                                                                                                    |
 | `assemble_context`   | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context.                                                             |
 | `ask_knowledge_base` | `query`, optional `seed_concept`, `depth`         | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer. |
+
+## MCP App graph explorer
+
+The server advertises the `io.modelcontextprotocol/ui` extension. Only
+`list_concepts` and `search_concepts` link to `ui://okf/explorer`, so those
+tools can open the app without opening another app for every `get_concept`,
+`assemble_context`, or `ask_knowledge_base` call.
+
+The explorer loads `okf://graph.json` for the full graph and facets, then uses
+the existing `get_concept` tool and `okf://concept/{+id}` resource for concept
+details and raw Markdown. The graph JSON is assembled from RelateDB's
+`:Bundle`/`:Concept` nodes and `CONTAINS`/`LINKS_TO` relationships; it does not
+reconstruct graph links from the source bundle. Search/list tool results are
+also consumed by the app to focus or filter the explorer. `get_concept` is
+available to the app but has no UI resource link, so its calls do not trigger
+another app render.
+
+The embedded explorer UI is adapted from [OKF-Go's MCP Apps implementation](https://github.com/abcubed3/okf/commit/491944d6faced22c6f2954a83a1d15c330b4f7da)
+and distributed under Apache-2.0, matching the upstream license.
 
 `list_concepts`, `search_concepts`, and `get_concept` query the
 `(:Bundle)-[:CONTAINS]->(:Concept)` model. The main list query is:
@@ -147,10 +169,10 @@ OKF bundle directory
         |
         v
 parser -> in-memory RelateDB -> MCP resources and tools
-             |                       |
-             +-- CONTAINS             +-- Cypher queries
-             +-- LINKS_TO             +-- context traversal
-             +-- concept_search
+             |                          |
+             +-- CONTAINS                +-- Cypher queries
+             +-- LINKS_TO                +-- context traversal
+             +-- concept_search          +-- MCP App explorer
 ```
 
 For a persistent `.rl` graph that can be used separately from the MCP
