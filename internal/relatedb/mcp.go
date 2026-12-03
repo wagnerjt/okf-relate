@@ -35,6 +35,7 @@ type Server struct {
 	mu sync.RWMutex
 	// database stores the graph used by MCP query tools.
 	database *relate.Database
+	ready    bool
 }
 
 // NewMCPServer parses the OKF bundle and initializes the MCP Server.
@@ -72,6 +73,7 @@ func NewMCPServer(bundlePath string) (*Server, error) {
 		bundlePath: absPath,
 		sdkServer:  sdkServer,
 		database:   db,
+		ready:      true,
 	}
 
 	s.registerCapabilities()
@@ -261,6 +263,15 @@ func (s *Server) StartHTTP(addr string) error {
 		fmt.Fprintf(os.Stderr, "Warning: Failed to start file watcher: %v\n", err)
 	}
 
+	server := &http.Server{
+		Addr:    addr,
+		Handler: s.httpHandler(),
+	}
+
+	return server.ListenAndServe()
+}
+
+func (s *Server) httpHandler() http.Handler {
 	handler := sdk.NewStreamableHTTPHandler(func(req *http.Request) *sdk.Server {
 		return s.sdkServer
 	}, nil)
@@ -308,12 +319,23 @@ func (s *Server) StartHTTP(addr string) error {
 		handler.ServeHTTP(w, r)
 	})
 
-	server := &http.Server{
-		Addr:    addr,
-		Handler: secureHandler,
-	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.RLock()
+		ready := s.ready && s.database != nil
+		s.mu.RUnlock()
+		if !ready {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.Handle("/", secureHandler)
 
-	return server.ListenAndServe()
+	return mux
 }
 
 func (s *Server) Close() {
@@ -323,6 +345,7 @@ func (s *Server) Close() {
 		s.database.Close()
 		s.database = nil
 	}
+	s.ready = false
 }
 
 // StartWatcher sets up fsnotify to monitor bundle updates in the background.
@@ -393,6 +416,7 @@ func (s *Server) reloadBundle() {
 	}
 	oldDB := s.database
 	s.database = db
+	s.ready = true
 	if oldDB != nil {
 		oldDB.Close()
 	}

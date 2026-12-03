@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/abcubed3/okf/pkg/parser"
 	"github.com/wagnerjt/okf-relate/internal/relatedb"
@@ -30,10 +31,12 @@ func RunMCP(args []string) error {
 		return fmt.Errorf("failed to resolve absolute path for bundle: %w", err)
 	}
 
+	loadStarted := time.Now()
 	srv, err := relatedb.NewMCPServer(absPath)
 	if err != nil {
 		return fmt.Errorf("failed to initialize MCP server: %w", err)
 	}
+	fmt.Fprintf(os.Stderr, "Parsed and loaded OKF bundle in %s\n", time.Since(loadStarted))
 
 	addr := fmt.Sprintf(":%d", *port)
 	fmt.Fprintf(os.Stderr, "Starting okf-relate MCP Server over HTTP at http://localhost%s...\n", addr)

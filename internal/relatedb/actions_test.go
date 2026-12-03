@@ -2,6 +2,8 @@ package relatedb
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -246,5 +248,33 @@ func TestMCPGraphToolsQueryRelateStore(t *testing.T) {
 	if noMatches.SeedConcept != "" || len(noMatches.MatchedConcepts) != 0 ||
 		noMatches.Context != "No concepts matched the query." {
 		t.Fatalf("unexpected result for unmatched query: %#v", noMatches)
+	}
+}
+
+func TestMCPHealthAndReadyEndpoints(t *testing.T) {
+	unreadyHandler := (&Server{}).httpHandler()
+
+	healthResponse := httptest.NewRecorder()
+	unreadyHandler.ServeHTTP(healthResponse, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if healthResponse.Code != http.StatusOK {
+		t.Fatalf("/health returned %d, want %d", healthResponse.Code, http.StatusOK)
+	}
+
+	unreadyResponse := httptest.NewRecorder()
+	unreadyHandler.ServeHTTP(unreadyResponse, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if unreadyResponse.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/ready before loading returned %d, want %d", unreadyResponse.Code, http.StatusServiceUnavailable)
+	}
+
+	server, err := NewMCPServer(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	readyResponse := httptest.NewRecorder()
+	server.httpHandler().ServeHTTP(readyResponse, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if readyResponse.Code != http.StatusOK {
+		t.Fatalf("/ready after loading returned %d, want %d", readyResponse.Code, http.StatusOK)
 	}
 }
