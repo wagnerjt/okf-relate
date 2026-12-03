@@ -1,0 +1,149 @@
+---
+type: Capability
+title: OKF-Relate MCP server
+description: "Serves an OKF bundle as MCP resources and graph-backed tools using an in-memory RelateDB graph."
+tags: ["mcp", "relatedb", "okf", "capability"]
+status: draft
+generated:
+  by: "agent/okf-skill"
+  at: "2026-12-02T12:00:00Z"
+
+verified:
+  - by: "human:wagnerjt"
+    at: "2026-12-02T12:20:00Z"
+---
+
+# OKF-Relate MCP server
+
+The `okf-relate mcp` command parses an OKF bundle, imports it into an
+in-memory RelateDB graph, and exposes the graph through the Model Context
+Protocol (MCP) over Streamable HTTP. The MCP server does not read an exported
+`.rl` file; it builds its own temporary graph from the bundle directory.
+
+Run it from the repository root:
+
+```sh
+go run ./cmd/okf-relate/main.go mcp \
+  --bundle testdata/bundles/sample \
+  --port 8080
+```
+
+The default port is `8080`. Keep the process running while the MCP client is
+connected. An HTTP client can use `http://127.0.0.1:8080/mcp`. In VS Code's
+editor-managed MCP configuration, the server entry has this shape:
+
+```json
+{
+  "servers": {
+    "okf-server": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/mcp"
+    }
+  }
+}
+```
+
+VS Code's native Copilot configuration uses a separate `mcpServers` format;
+use the format appropriate for the selected Copilot harness.
+
+## Graph construction and lifecycle
+
+At startup the OKF parser reads the bundle directory. The importer creates a
+`:Bundle` node with bundle metadata and a `:Concept` node for each valid
+concept. Concept keys are scoped by the fixed MCP bundle ID. The importer
+stores frontmatter, body text, type, title, description, tags, lifecycle
+status, trust tier, citations, resolved computation query, and full-text
+search text.
+
+Each concept is connected to its bundle with `CONTAINS`. Resolvable local
+Markdown links between concepts become directed `LINKS_TO` relationships;
+the link fragment is retained as a relationship property. The importer also
+creates a full-text index named `concept_search` over each concept's
+`searchText`, assembled from its ID, title, description, tags, and body.
+
+The file watcher monitors Markdown files below the bundle directory. On a
+create, write, or remove event it reparses the bundle and builds a replacement
+in-memory graph. The server swaps to the replacement under a lock and closes
+the old database after active requests finish.
+
+## MCP resources
+
+* `okf://index` builds a Markdown bundle index from the `:Bundle` properties
+  and its contained concepts.
+* `okf://concept/{+id}` returns the stored concept as Markdown frontmatter
+  followed by its body.
+
+Both resources query the in-memory Relate graph for each read. A missing
+bundle or concept, a failed connection, or a query/decode error is returned
+to the MCP client.
+
+## MCP tools
+
+All tools read from the Relate graph. `list_concepts` and `search_concepts`
+return summaries containing concept IDs, type, title, description, tags,
+status, trust tier, and replacement ID where present.
+
+| Tool | Inputs | Behavior |
+| --- | --- | --- |
+| `list_concepts` | `exclude_deprecated` | Lists contained concepts in ID order; optionally omits deprecated concepts. |
+| `search_concepts` | `query`, `type`, `tag`, `exclude_deprecated` | Fetches the bundle's concepts, then applies case-insensitive type/tag filters and an all-query-token substring match over ID, title, description, body, and tags. |
+| `get_concept` | `id` | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations. |
+| `assemble_context` | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context. |
+| `ask_knowledge_base` | `query`, optional `seed_concept`, `depth` | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer. |
+
+`list_concepts`, `search_concepts`, and `get_concept` query the
+`(:Bundle)-[:CONTAINS]->(:Concept)` model. The main list query is:
+
+```cypher
+MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(c:Concept)
+RETURN c.conceptId, c.path, c.type, c.title, c.description, c.tags,
+       c.status, c.trustTier, c.supersededBy, c.frontmatterYaml,
+       c.bodyMarkdown, c.citationsJson, c.resolvedQuery
+ORDER BY c.conceptId
+```
+
+`get_concept` adds a `WHERE c.conceptId = $conceptId` filter. The regular
+`search_concepts` tool currently applies its text and optional filters in Go
+after querying these stored concept properties.
+
+`assemble_context` and the context phase of `ask_knowledge_base` load
+`CONTAINS` concepts and their `LINKS_TO` neighbors with:
+
+```cypher
+MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(source:Concept)
+OPTIONAL MATCH (source)-[:LINKS_TO]->(target:Concept)
+RETURN source.conceptId, collect(DISTINCT target.conceptId)
+ORDER BY source.conceptId
+```
+
+The full-text index uses this schema:
+
+```cypher
+CREATE FULLTEXT INDEX concept_search IF NOT EXISTS
+FOR (c:Concept) ON EACH [c.searchText]
+```
+
+For `ask_knowledge_base`, query terms are lowercased, tokenized, deduplicated,
+and common stop words are removed. A Relate `SEARCH` is run for each term.
+Matches are ranked by summed inverse-document-frequency weights, with the
+full-text BM25 score as a tie-breaker. The result includes up to ten matching
+concept IDs. Unless `seed_concept` is given, the highest-ranked match starts
+the graph traversal. The matched-ID list and assembled context share a
+16,000-character budget.
+
+## Data flow
+
+```text
+OKF bundle directory
+        |
+        v
+parser -> in-memory RelateDB -> MCP resources and tools
+             |                       |
+             +-- CONTAINS             +-- Cypher queries
+             +-- LINKS_TO             +-- context traversal
+             +-- concept_search
+```
+
+For a persistent `.rl` graph that can be used separately from the MCP
+process, use the [export CLI capability](export.md). See the [usage guide](how.md)
+for the distinction between serving a bundle and exporting it.
