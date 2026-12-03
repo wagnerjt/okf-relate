@@ -102,6 +102,9 @@ is returned to the MCP client.
 All tools read from the Relate graph. `list_concepts` and `search_concepts`
 return summaries containing concept IDs, type, title, description, tags,
 status, trust tier, and replacement ID where present.
+`run_attested_computation` is available only to the MCP App. It selects from
+the embedded computation catalog and executes only its predefined read query;
+it never accepts Cypher text from the caller.
 
 | Tool                 | Inputs                                            | Behavior                                                                                                                                                                                              |
 | -------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -110,6 +113,7 @@ status, trust tier, and replacement ID where present.
 | `get_concept`        | `id`                                              | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations.                                                                                                    |
 | `assemble_context`   | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context.                                                             |
 | `ask_knowledge_base` | `query`, optional `seed_concept`, `depth`         | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer. |
+| `run_attested_computation` | `name`, optional `parameters`               | MCP-App-only. Matches an embedded computation by exact ID or title, validates declared parameter names/types and required values, binds `bundleId` to the loaded bundle, preflights with `EXPLAIN`, and returns query, parameters, rows, and a receipt. |
 
 ## MCP App graph explorer
 
@@ -126,6 +130,9 @@ reconstruct graph links from the source bundle. Search/list tool results are
 also consumed by the app to focus or filter the explorer. `get_concept` is
 available to the app but has no UI resource link, so its calls do not trigger
 another app render.
+The app-only `run_attested_computation` tool can execute a selected embedded
+computation from this explorer; `bundleId` is supplied by the server, while
+the computation's other required parameters must be provided by the caller.
 
 The embedded explorer UI is adapted from [OKF-Go's MCP Apps implementation](https://github.com/abcubed3/okf/commit/491944d6faced22c6f2954a83a1d15c330b4f7da)
 and distributed under Apache-2.0, matching the upstream license.

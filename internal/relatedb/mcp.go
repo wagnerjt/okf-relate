@@ -231,6 +231,13 @@ func (s *Server) registerCapabilities() {
 		Description: "Find matching concepts with Relate full-text search and return their graph context without generating an answer.",
 		Annotations: commonToolAnnotation,
 	}, s.handleAskKnowledgeBase)
+
+	sdk.AddTool(s.sdkServer, &sdk.Tool{
+		Name:        "run_attested_computation",
+		Description: "Run an embedded Attested Computation by exact ID or title. Supply every required declared parameter; bundleId is bound to the loaded bundle. Accepts no caller-provided Cypher and is available only to the MCP App.",
+		Annotations: commonToolAnnotation,
+		Meta:        mcpAppOnlyToolMeta(),
+	}, s.handleRunAttestedComputation)
 }
 
 func isAllowedLocalOrigin(origin string) bool {

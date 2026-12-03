@@ -89,6 +89,14 @@ func mcpAppVisibleToolMeta() sdk.Meta {
 	}
 }
 
+func mcpAppOnlyToolMeta() sdk.Meta {
+	return sdk.Meta{
+		"ui": map[string]any{
+			"visibility": []string{"app"},
+		},
+	}
+}
+
 func mcpAppResourceMeta() sdk.Meta {
 	return sdk.Meta{
 		"ui": map[string]any{

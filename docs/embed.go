@@ -20,8 +20,29 @@ var GraphSpecMarkdown string
 var attestedDocs embed.FS
 
 type conceptMetadata struct {
-	Title       string `yaml:"title"`
-	Description string `yaml:"description"`
+	Title       string                      `yaml:"title"`
+	Description string                      `yaml:"description"`
+	Type        string                      `yaml:"type"`
+	Status      string                      `yaml:"status"`
+	Runtime     string                      `yaml:"runtime"`
+	Parameters  []GraphComputationParameter `yaml:"parameters"`
+}
+
+type GraphComputationParameter struct {
+	Name     string `yaml:"name" json:"name"`
+	Type     string `yaml:"type" json:"type"`
+	Required bool   `yaml:"required" json:"required"`
+}
+
+type GraphAttestedComputation struct {
+	ID          string                      `json:"id"`
+	Name        string                      `json:"name"`
+	Title       string                      `json:"title"`
+	Description string                      `json:"description"`
+	Status      string                      `json:"status"`
+	Runtime     string                      `json:"runtime"`
+	Parameters  []GraphComputationParameter `json:"parameters"`
+	Query       string                      `json:"query"`
 }
 
 // GraphComputationsMarkdown combines embedded graph computations and their
@@ -29,31 +50,33 @@ type conceptMetadata struct {
 func GraphComputationsMarkdown() (string, error) {
 	var markdown strings.Builder
 
-	computationPaths, err := fs.Glob(attestedDocs, "computations/graph/*.md")
+	computations, err := GraphAttestedComputations()
 	if err != nil {
-		return "", fmt.Errorf("find embedded graph computations: %w", err)
+		return "", err
 	}
-
-	computationCount := 0
-	for _, path := range computationPaths {
-		if path == "computations/graph/index.md" {
-			continue
-		}
-
-		metadata, body, err := readConcept(path)
-		if err != nil {
-			return "", fmt.Errorf("read embedded computation %q: %w", path, err)
-		}
-		computation, ok := markdownSection(body, "# Computation")
-		if !ok {
-			return "", fmt.Errorf("embedded computation %q has no # Computation section", path)
-		}
-
-		if computationCount == 0 {
+	for i, computation := range computations {
+		if i == 0 {
 			markdown.WriteString("## Attested Computations\n")
 		}
-		fmt.Fprintf(&markdown, "\n\n### %s\n\n%s\n\n%s", metadata.Title, metadata.Description, computation)
-		computationCount++
+		fmt.Fprintf(&markdown, "\n\n### %s\n\n%s\n\n```cypher\n%s\n```", computation.Title, computation.Description, computation.Query)
+		if len(computation.Parameters) > 0 {
+			markdown.WriteString("\n\n**Parameters:** ")
+			for j, parameter := range computation.Parameters {
+				if j > 0 {
+					markdown.WriteString(", ")
+				}
+				markdown.WriteString("`$")
+				markdown.WriteString(parameter.Name)
+				markdown.WriteString("` (")
+				markdown.WriteString(parameter.Type)
+				if parameter.Required {
+					markdown.WriteString(", required")
+				} else {
+					markdown.WriteString(", optional")
+				}
+				markdown.WriteString(")")
+			}
+		}
 	}
 
 	referencePaths, err := markdownPaths("references")
@@ -73,6 +96,79 @@ func GraphComputationsMarkdown() (string, error) {
 	}
 
 	return markdown.String(), nil
+}
+
+// GraphAttestedComputations returns executable payloads from the embedded
+// graph computation concepts.
+func GraphAttestedComputations() ([]GraphAttestedComputation, error) {
+	computationPaths, err := fs.Glob(attestedDocs, "computations/graph/*.md")
+	if err != nil {
+		return nil, fmt.Errorf("find embedded graph computations: %w", err)
+	}
+
+	computations := make([]GraphAttestedComputation, 0, len(computationPaths))
+	for _, path := range computationPaths {
+		if path == "computations/graph/index.md" {
+			continue
+		}
+
+		metadata, body, err := readConcept(path)
+		if err != nil {
+			return nil, fmt.Errorf("read embedded computation %q: %w", path, err)
+		}
+		if metadata.Type != "Attested Computation" {
+			return nil, fmt.Errorf("embedded graph concept %q has type %q, want Attested Computation", path, metadata.Type)
+		}
+		query, err := cypherComputation(body)
+		if err != nil {
+			return nil, fmt.Errorf("read computation query from %q: %w", path, err)
+		}
+
+		parameterNames := make(map[string]bool, len(metadata.Parameters))
+		for _, parameter := range metadata.Parameters {
+			if parameter.Name == "" || parameter.Type == "" {
+				return nil, fmt.Errorf("computation %q has a parameter missing name or type", path)
+			}
+			if parameterNames[parameter.Name] {
+				return nil, fmt.Errorf("computation %q declares parameter %q more than once", path, parameter.Name)
+			}
+			parameterNames[parameter.Name] = true
+		}
+
+		computationID := strings.TrimSuffix(path, ".md")
+		name := computationID[strings.LastIndex(computationID, "/")+1:]
+		computations = append(computations, GraphAttestedComputation{
+			ID:          computationID,
+			Name:        name,
+			Title:       metadata.Title,
+			Description: metadata.Description,
+			Status:      metadata.Status,
+			Runtime:     metadata.Runtime,
+			Parameters:  metadata.Parameters,
+			Query:       query,
+		})
+	}
+
+	return computations, nil
+}
+
+func cypherComputation(body string) (string, error) {
+	section, ok := markdownSection(body, "# Computation")
+	if !ok {
+		return "", fmt.Errorf("missing # Computation section")
+	}
+	lines := strings.Split(section, "\n")
+	if len(lines) < 3 || strings.TrimSpace(lines[0]) != "```cypher" {
+		return "", fmt.Errorf("expected a fenced cypher block")
+	}
+	if strings.TrimSpace(lines[len(lines)-1]) != "```" {
+		return "", fmt.Errorf("unterminated cypher block")
+	}
+	query := strings.TrimSpace(strings.Join(lines[1:len(lines)-1], "\n"))
+	if query == "" {
+		return "", fmt.Errorf("cypher block is empty")
+	}
+	return query, nil
 }
 
 // GraphHelpMarkdown combines the graph specification and computation reference content.

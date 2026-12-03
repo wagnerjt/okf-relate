@@ -14,25 +14,26 @@ sources:
 
 # Purpose
 
-This document specifies an executor contract; it is not an implemented
-executor. A compatible executor must select a reviewed Attested Computation,
-execute only its fixed Cypher text, bind only its declared parameters, and
-return a receipt. It must not accept caller-supplied query text or interpolate
-parameter values into Cypher.
+The MCP App exposes the `run_attested_computation` tool for the embedded graph
+computation concepts. It selects a computation by exact ID or title, executes
+only its fixed Cypher text, binds only its declared parameters, and never
+accepts caller-supplied query text. The tool automatically binds `bundleId` to
+the loaded bundle and rejects missing required or undeclared parameters.
 
 ## Receipt
 
-The receipt fields declared by each computation are:
+The tool returns these receipt fields:
 
-- `execution_id`: identifier for the Relate query execution.
-- `query_hash`: digest of the exact computation text that was executed.
+- `execution_id`: random identifier for this execution.
+- `query_hash`: SHA-256 digest of the exact Cypher text that was executed.
 - `parameters`: the names and values bound for this execution.
-- `result`: the returned rows, preserving the computation's output aliases.
+- `result`: returned column names and rows, preserving the computation's output aliases.
 
-The executor must reject missing required parameters, undeclared parameters,
-and parameters with incompatible types. `bundleId` is required for all
-contracts and must identify the target bundle. The receipt format and
-execution mechanism remain to be implemented.
+Before execution, the tool uses Relate `EXPLAIN` and refuses queries that are
+not classified as reads. Query parameters are bound through Relate's
+parameter API; values are never interpolated into the query text. The
+deterministic receipt attester remains to be implemented, so the returned
+receipt is execution evidence, not an attestation.
 
 ## Related concepts
 

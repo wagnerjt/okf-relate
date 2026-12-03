@@ -24,7 +24,7 @@ func TestGraphHelpMarkdownIncludesEmbeddedComputationsAndReferences(t *testing.T
 		"MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(c:Concept)",
 		"### Relate Cypher query executor contract",
 		"### Relate read-query receipt attester contract",
-		"The receipt fields declared by each computation are:",
+		"The tool returns these receipt fields:",
 	} {
 		if !strings.Contains(computations, want) {
 			t.Errorf("GraphComputationsMarkdown() missing %q", want)
@@ -41,4 +41,31 @@ func TestGraphHelpMarkdownIncludesEmbeddedComputationsAndReferences(t *testing.T
 	if count := strings.Count(computations[:referencesStart], "\n### "); count != 15 {
 		t.Errorf("GraphComputationsMarkdown() included %d computation sections, want 15", count)
 	}
+}
+
+func TestGraphAttestedComputationsExtractsExecutablePayload(t *testing.T) {
+	computations, err := GraphAttestedComputations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(computations) != 15 {
+		t.Fatalf("got %d graph computations, want 15", len(computations))
+	}
+
+	for _, computation := range computations {
+		if computation.Name != "filter-by-tag" {
+			continue
+		}
+		if computation.ID != "computations/graph/filter-by-tag" ||
+			computation.Title != "Filter concepts by tag" ||
+			len(computation.Parameters) != 2 ||
+			computation.Parameters[0] != (GraphComputationParameter{Name: "bundleId", Type: "string", Required: true}) ||
+			computation.Parameters[1] != (GraphComputationParameter{Name: "tag", Type: "string", Required: true}) ||
+			!strings.Contains(computation.Query, "$bundleId") ||
+			!strings.Contains(computation.Query, "$tag") {
+			t.Fatalf("unexpected filter-by-tag payload: %#v", computation)
+		}
+		return
+	}
+	t.Fatal("filter-by-tag payload not found")
 }

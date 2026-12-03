@@ -109,9 +109,13 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runComputationToolFound := false
 	for _, tool := range tools.Tools {
+		if tool.Name == "run_attested_computation" {
+			runComputationToolFound = true
+		}
 		wantTrigger := tool.Name == "list_concepts" || tool.Name == "search_concepts"
-		wantAppVisible := wantTrigger || tool.Name == "get_concept"
+		wantAppVisible := wantTrigger || tool.Name == "get_concept" || tool.Name == "run_attested_computation"
 		uiMeta, hasUI := tool.Meta["ui"].(map[string]any)
 		if hasUI != wantAppVisible {
 			t.Errorf("tool %q has MCP App metadata = %t, want %t", tool.Name, hasUI, wantAppVisible)
@@ -139,6 +143,18 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 				t.Errorf("tool %q UI visibility is %v, want [model app]", tool.Name, uiMeta["visibility"])
 			}
 		}
+		if tool.Name == "run_attested_computation" {
+			visibility, ok := uiMeta["visibility"].([]any)
+			if !ok || len(visibility) != 1 || visibility[0] != "app" {
+				t.Errorf("run_attested_computation visibility is %v, want [app]", uiMeta["visibility"])
+			}
+			if _, triggersUI := uiMeta["resourceUri"]; triggersUI {
+				t.Error("run_attested_computation unexpectedly opens the MCP App")
+			}
+		}
+	}
+	if !runComputationToolFound {
+		t.Fatal("run_attested_computation tool is not registered")
 	}
 
 	graphResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: graphResourceURI})

@@ -30,10 +30,11 @@ For a receipt to pass, the attester should verify that:
 4. The execution was performed by the approved Relate executor against the
    requested bundle.
 
-A passing receipt attests that the sanctioned query was executed with the
-declared inputs and that its output has the expected shape. It does not prove
-that the graph contents are correct. These checks and the receipt format
-remain to be implemented.
+The `run_attested_computation` MCP App tool currently produces the described
+receipt fields, but a passing receipt does not yet have a deterministic
+attester implementation. Once implemented, attestation should confirm that
+the sanctioned query ran with the declared inputs and returned the expected
+shape. It will not prove that the underlying graph contents are correct.
 
 ## Related concepts
 
