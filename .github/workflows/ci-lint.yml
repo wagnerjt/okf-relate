@@ -3,10 +3,10 @@ name: OKF Docs Lint
 on:
   pull_request:
     branches: [main]
-  paths:
-    - "docs/**"
+    paths:
+      - "docs/**"
 
-permission:
+permissions:
   contents: read
 
 concurrency:
