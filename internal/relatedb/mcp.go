@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/abcubed3/okf/pkg/ai"
 	"github.com/abcubed3/okf/pkg/assembly"
 	"github.com/abcubed3/okf/pkg/bundle"
 	"github.com/abcubed3/okf/pkg/parser"
@@ -34,8 +33,6 @@ type Server struct {
 	Token string
 
 	mu sync.RWMutex
-	// bundle is retained only for ask_knowledge_base until it is migrated to graph queries.
-	bundle *bundle.Bundle
 	// database stores the graph used by MCP query tools.
 	database *relate.Database
 }
@@ -74,7 +71,6 @@ func NewMCPServer(bundlePath string) (*Server, error) {
 	s := &Server{
 		bundlePath: absPath,
 		sdkServer:  sdkServer,
-		bundle:     b,
 		database:   db,
 	}
 
@@ -234,7 +230,7 @@ func (s *Server) registerCapabilities() {
 
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "ask_knowledge_base",
-		Description: "Answer natural language questions grounded strictly against the OKF bundle concepts and attested computations.",
+		Description: "Find matching concepts with Relate full-text search and return their graph context without generating an answer.",
 		Annotations: commonToolAnnotation,
 		// Meta:        uiToolMeta(uiQAURI, modelAndApp),
 	}, s.handleAskKnowledgeBase)
@@ -396,7 +392,6 @@ func (s *Server) reloadBundle() {
 		return
 	}
 	oldDB := s.database
-	s.bundle = b
 	s.database = db
 	if oldDB != nil {
 		oldDB.Close()
@@ -598,8 +593,6 @@ func (s *Server) handleGetConcept(ctx context.Context, req *sdk.CallToolRequest,
 		return nil, GetConceptResult{}, err
 	}
 	rawContent := formatRawConcept(document)
-	resolvedQuery := document.ResolvedQuery(s.bundlePath)
-
 	return &sdk.CallToolResult{
 		Content: []sdk.Content{
 			&sdk.TextContent{
@@ -612,7 +605,7 @@ func (s *Server) handleGetConcept(ctx context.Context, req *sdk.CallToolRequest,
 		Frontmatter:   document.Frontmatter,
 		Body:          record.BodyMarkdown,
 		TrustTier:     record.TrustTier,
-		ResolvedQuery: resolvedQuery,
+		ResolvedQuery: record.ResolvedQuery,
 		Citations:     document.Citations,
 	}, nil
 }
@@ -706,30 +699,83 @@ func (s *Server) handleAssembleContext(ctx context.Context, req *sdk.CallToolReq
 	}, nil
 }
 
-// AskKnowledgeBaseArgs defines parameters for asking questions over the bundle.
+// AskKnowledgeBaseArgs defines parameters for searching the knowledge graph.
 type AskKnowledgeBaseArgs struct {
 	Query       string  `json:"query" jsonschema:"the natural language question to ask"`
 	SeedConcept *string `json:"seed_concept,omitempty" jsonschema:"optional seed concept ID"`
 	Depth       *int    `json:"depth,omitempty" jsonschema:"optional traversal depth (default 2)"`
 }
 
-// AskKnowledgeBaseResult contains the grounded answer and citations.
+// AskKnowledgeBaseResult contains full-text matches and graph-assembled context.
 type AskKnowledgeBaseResult struct {
 	Query              string   `json:"query"`
-	Answer             string   `json:"answer"`
-	SeedConcept        string   `json:"seedConcept"`
+	Context            string   `json:"context"`
+	SeedConcept        string   `json:"seedConcept,omitempty"`
+	MatchedConcepts    []string `json:"matchedConcepts"`
 	ReferencedConcepts []string `json:"referencedConcepts"`
 	Attestations       []string `json:"attestations"`
 }
 
-// handleAskKnowledgeBase performs grounded Q&A over the OKF knowledge graph.
+const maxAskContextCharacters = 16000
+
+// handleAskKnowledgeBase searches the Relate graph and returns matching graph context.
 func (s *Server) handleAskKnowledgeBase(ctx context.Context, req *sdk.CallToolRequest, args AskKnowledgeBaseArgs) (*sdk.CallToolResult, AskKnowledgeBaseResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	args.Query = strings.TrimSpace(args.Query)
+	conn, err := s.database.Connect()
+	if err != nil {
+		return nil, AskKnowledgeBaseResult{}, fmt.Errorf("connect to Relate graph: %w", err)
+	}
+	defer conn.Close()
+
+	matches, err := searchStoredConceptMatches(conn, mcpBundleID, args.Query)
+	if err != nil {
+		return nil, AskKnowledgeBaseResult{}, err
+	}
+	matchedIDs := make([]string, 0, len(matches))
+	for _, match := range matches {
+		matchedIDs = append(matchedIDs, match.ID)
+	}
+
 	seed := ""
 	if args.SeedConcept != nil {
-		seed = *args.SeedConcept
+		seed = strings.TrimSpace(*args.SeedConcept)
+		if seed == "" {
+			return nil, AskKnowledgeBaseResult{}, fmt.Errorf("seed concept cannot be empty")
+		}
+		if _, exists, err := getStoredConcept(conn, mcpBundleID, seed); err != nil {
+			return nil, AskKnowledgeBaseResult{}, err
+		} else if !exists {
+			return nil, AskKnowledgeBaseResult{}, fmt.Errorf("concept %q not found", seed)
+		}
+	} else if len(matches) > 0 {
+		seed = matches[0].ID
+	}
+
+	contextBuilder := strings.Builder{}
+	contextBuilder.WriteString("Matched concept IDs:\n")
+	if len(matchedIDs) == 0 {
+		contextBuilder.WriteString("(none)\n")
+	} else {
+		for _, id := range matchedIDs {
+			_, _ = fmt.Fprintf(&contextBuilder, "- `%s`\n", id)
+		}
+	}
+	contextBuilder.WriteByte('\n')
+
+	if seed == "" {
+		contextText := "No concepts matched the query."
+		return &sdk.CallToolResult{
+			Content: []sdk.Content{&sdk.TextContent{Text: contextText}},
+		}, AskKnowledgeBaseResult{
+			Query:              args.Query,
+			Context:            contextText,
+			MatchedConcepts:    matchedIDs,
+			ReferencedConcepts: []string{},
+			Attestations:       []string{},
+		}, nil
 	}
 
 	depth := assembly.DefaultOptions().MaxDepth
@@ -742,36 +788,49 @@ func (s *Server) handleAskKnowledgeBase(ctx context.Context, req *sdk.CallToolRe
 		}
 	}
 
-	opts := ai.AskOptions{
-		Depth:       depth,
-		SeedConcept: seed,
+	graph, err := loadStoredAssemblyGraph(conn, mcpBundleID)
+	if err != nil {
+		return nil, AskKnowledgeBaseResult{}, err
 	}
-
-	res, err := ai.AskBundle(ctx, s.bundle, args.Query, opts)
+	storedConcepts, err := queryStoredConcepts(conn, mcpBundleID, "")
+	if err != nil {
+		return nil, AskKnowledgeBaseResult{}, err
+	}
+	conceptsByID := make(map[string]storedConcept, len(storedConcepts))
+	for _, concept := range storedConcepts {
+		conceptsByID[concept.ID] = concept
+	}
+	opts := assembly.DefaultOptions()
+	opts.MaxDepth = depth
+	opts.MaxCharacters = maxAskContextCharacters - contextBuilder.Len() - len("<context>\n</context>\n")
+	if opts.MaxCharacters < 1 {
+		return nil, AskKnowledgeBaseResult{}, fmt.Errorf("matched concept list exceeds context character limit")
+	}
+	opts.MaxTokens = opts.MaxCharacters / 4
+	res, err := assembly.AssembleContext(graph, seed, opts)
 	if err != nil {
 		return nil, AskKnowledgeBaseResult{}, err
 	}
 
-	refConcepts := res.ReferencedConcepts
-	if refConcepts == nil {
-		refConcepts = []string{}
+	referencedIDs := make([]string, 0, len(res.Nodes))
+	attestations := make([]string, 0)
+	for _, nodeStat := range res.Nodes {
+		referencedIDs = append(referencedIDs, nodeStat.ID)
+		if concept, exists := conceptsByID[nodeStat.ID]; exists && concept.ResolvedQuery != "" {
+			attestations = append(attestations, concept.ResolvedQuery)
+		}
 	}
-	attestations := res.Attestations
-	if attestations == nil {
-		attestations = []string{}
-	}
+	contextBuilder.WriteString(res.Context)
+	contextText := contextBuilder.String()
 
 	return &sdk.CallToolResult{
-		Content: []sdk.Content{
-			&sdk.TextContent{
-				Text: res.Answer,
-			},
-		},
+		Content: []sdk.Content{&sdk.TextContent{Text: contextText}},
 	}, AskKnowledgeBaseResult{
-		Query:              res.Query,
-		Answer:             res.Answer,
-		SeedConcept:        res.SeedConcept,
-		ReferencedConcepts: refConcepts,
+		Query:              args.Query,
+		Context:            contextText,
+		SeedConcept:        seed,
+		MatchedConcepts:    matchedIDs,
+		ReferencedConcepts: referencedIDs,
 		Attestations:       attestations,
 	}, nil
 }

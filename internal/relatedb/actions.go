@@ -20,6 +20,12 @@ import (
 )
 
 const mcpBundleID = "mcp"
+const fullTextSeedLimit = 10
+
+const createConceptFullTextIndex = `
+	CREATE FULLTEXT INDEX concept_search IF NOT EXISTS
+	FOR (c:Concept) ON EACH [c.searchText]
+`
 
 type storedBundle struct {
 	OKFVersion  string
@@ -41,6 +47,7 @@ type storedConcept struct {
 	FrontmatterYAML string
 	BodyMarkdown    string
 	CitationsJSON   string
+	ResolvedQuery   string
 }
 
 // Export takes an OKF knowledge bundle and exports it to a relatedb-compatible format (.rl).
@@ -100,7 +107,7 @@ func createBundleGraph(conn *relate.Connection, bundle *okfbundle.Bundle, bundle
 	sort.Strings(conceptIDs)
 	for _, conceptID := range conceptIDs {
 		concept := bundle.Concepts[conceptID]
-		properties, err := conceptProperties(bundleID, concept)
+		properties, err := conceptProperties(bundleID, bundle.Path, concept)
 		if err != nil {
 			return fmt.Errorf("build properties for concept %q: %w", conceptID, err)
 		}
@@ -136,6 +143,9 @@ func createBundleGraph(conn *relate.Connection, bundle *okfbundle.Bundle, bundle
 				return fmt.Errorf("link concept %q to %q: %w", sourceID, link.targetID, err)
 			}
 		}
+	}
+	if _, err := conn.Query(createConceptFullTextIndex); err != nil {
+		return fmt.Errorf("create concept full-text index: %w", err)
 	}
 	return nil
 }
@@ -179,7 +189,7 @@ func queryStoredConcepts(conn *relate.Connection, bundleID, conceptID string) ([
 	query += `
 		RETURN c.conceptId, c.path, c.type, c.title, c.description,
 		       c.tags, c.status, c.trustTier, c.supersededBy,
-		       c.frontmatterYaml, c.bodyMarkdown, c.citationsJson
+		       c.frontmatterYaml, c.bodyMarkdown, c.citationsJson, c.resolvedQuery
 		ORDER BY c.conceptId
 	`
 
@@ -226,8 +236,8 @@ func queryStoredBundle(conn *relate.Connection, bundleID string) (*storedBundle,
 }
 
 func decodeStoredConcept(row []any) (storedConcept, error) {
-	if len(row) != 12 {
-		return storedConcept{}, fmt.Errorf("got %d columns, want 12", len(row))
+	if len(row) != 13 {
+		return storedConcept{}, fmt.Errorf("got %d columns, want 13", len(row))
 	}
 	var concept storedConcept
 	fields := []*string{
@@ -260,8 +270,9 @@ func decodeStoredConcept(row []any) (storedConcept, error) {
 		&concept.FrontmatterYAML,
 		&concept.BodyMarkdown,
 		&concept.CitationsJSON,
+		&concept.ResolvedQuery,
 	}
-	names = []string{"status", "trustTier", "supersededBy", "frontmatterYaml", "bodyMarkdown", "citationsJson"}
+	names = []string{"status", "trustTier", "supersededBy", "frontmatterYaml", "bodyMarkdown", "citationsJson", "resolvedQuery"}
 	for i, field := range fields {
 		value, err := graphString(row[i+6], names[i])
 		if err != nil {
@@ -370,6 +381,108 @@ func searchStoredConcepts(conn *relate.Connection, bundleID, query, conceptType,
 	return results, nil
 }
 
+type storedConceptMatch struct {
+	ID    string
+	Score float64
+	Terms []string
+}
+
+func searchStoredConceptMatches(conn *relate.Connection, bundleID, query string) ([]storedConceptMatch, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, fmt.Errorf("full-text search query cannot be empty")
+	}
+	terms := fullTextQueryTerms(query)
+	if len(terms) == 0 {
+		return []storedConceptMatch{}, nil
+	}
+	countResult, err := conn.Query(`
+		MATCH (c:Concept)
+		RETURN count(c)
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("count concepts for full-text search: %w", err)
+	}
+	if len(countResult.Rows) != 1 || len(countResult.Rows[0]) != 1 {
+		return nil, fmt.Errorf("decode concept count for full-text search: unexpected result shape")
+	}
+	termHitLimit, ok := countResult.Rows[0][0].(int64)
+	if !ok {
+		return nil, fmt.Errorf("decode concept count for full-text search: got %T, want int64", countResult.Rows[0][0])
+	}
+	if termHitLimit == 0 {
+		return []storedConceptMatch{}, nil
+	}
+	searchQuery := fmt.Sprintf(`
+		MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(c:Concept)
+		WITH count(c) AS total
+		UNWIND $terms AS term
+		MATCH (n:Concept)
+		SEARCH n IN (FULLTEXT INDEX concept_search FOR term LIMIT $termHitLimit) SCORE AS bm25
+		WHERE n.bundleId = $bundleId
+		WITH total, term, collect({n: n, bm25: bm25}) AS hits
+		WITH total, term, log(toFloat(total) / size(hits)) AS idf, hits
+		UNWIND hits AS h
+		WITH h.n AS n, sum(idf) AS score, sum(h.bm25) AS bm25, collect(term) AS matched
+		RETURN n.conceptId, score, bm25, matched
+		ORDER BY score DESC, bm25 DESC, n.conceptId
+		LIMIT %d
+	`, fullTextSeedLimit)
+	result, err := conn.QueryParams(searchQuery, map[string]any{
+		"bundleId":     bundleID,
+		"terms":        terms,
+		"termHitLimit": termHitLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search concepts in Relate graph: %w", err)
+	}
+	matches := make([]storedConceptMatch, 0, len(result.Rows))
+	for rowIndex, row := range result.Rows {
+		if len(row) != 4 {
+			return nil, fmt.Errorf("decode Relate search row %d: got %d columns, want 4", rowIndex, len(row))
+		}
+		id, err := graphString(row[0], "conceptId")
+		if err != nil {
+			return nil, fmt.Errorf("decode Relate search row %d: %w", rowIndex, err)
+		}
+		score, ok := row[1].(float64)
+		if !ok {
+			return nil, fmt.Errorf("decode Relate search row %d: score has unexpected type %T", rowIndex, row[1])
+		}
+		terms, err := graphStringList(row[3], "matched terms")
+		if err != nil {
+			return nil, fmt.Errorf("decode Relate search row %d: %w", rowIndex, err)
+		}
+		matches = append(matches, storedConceptMatch{ID: id, Score: score, Terms: terms})
+	}
+	return matches, nil
+}
+
+func fullTextQueryTerms(query string) []string {
+	stopWords := map[string]struct{}{
+		"a": {}, "an": {}, "and": {}, "are": {}, "as": {}, "at": {}, "be": {}, "by": {},
+		"can": {}, "could": {}, "did": {}, "do": {}, "does": {}, "for": {}, "from": {},
+		"has": {}, "have": {}, "how": {}, "i": {}, "in": {}, "is": {}, "it": {}, "me": {},
+		"of": {}, "on": {}, "or": {}, "please": {}, "that": {}, "the": {}, "this": {},
+		"to": {}, "was": {}, "were": {}, "what": {}, "when": {}, "where": {}, "which": {},
+		"who": {}, "why": {}, "would": {}, "such": {},
+	}
+	tokens := tokenize(query)
+	terms := make([]string, 0, len(tokens))
+	seen := make(map[string]struct{}, len(tokens))
+	for _, token := range tokens {
+		if _, isStopWord := stopWords[token]; isStopWord {
+			continue
+		}
+		if _, duplicate := seen[token]; duplicate {
+			continue
+		}
+		seen[token] = struct{}{}
+		terms = append(terms, token)
+	}
+	return terms
+}
+
 func containsFold(values []string, target string) bool {
 	for _, value := range values {
 		if strings.EqualFold(value, target) {
@@ -473,7 +586,7 @@ func loadStoredAssemblyGraph(conn *relate.Connection, bundleID string) (*assembl
 	return graph, nil
 }
 
-func conceptProperties(bundleID string, concept *okfbundle.Concept) (map[string]any, error) {
+func conceptProperties(bundleID, bundleRoot string, concept *okfbundle.Concept) (map[string]any, error) {
 	frontmatter, err := yaml.Marshal(concept.Frontmatter)
 	if err != nil {
 		return nil, err
@@ -506,7 +619,15 @@ func conceptProperties(bundleID string, concept *okfbundle.Concept) (map[string]
 		"bodyMarkdown":    concept.Body,
 		"frontmatterYaml": string(frontmatter),
 		"citationsJson":   string(citations),
-		"contentHash":     fmt.Sprintf("%x", hash),
+		"resolvedQuery":   concept.ResolvedQuery(bundleRoot),
+		"searchText": strings.Join([]string{
+			concept.ID,
+			concept.Frontmatter.Title,
+			concept.Frontmatter.Desc,
+			strings.Join(concept.Frontmatter.Tags, " "),
+			concept.Body,
+		}, " "),
+		"contentHash": fmt.Sprintf("%x", hash),
 	}
 	if concept.Frontmatter.Generated != nil {
 		properties["generatedBy"] = concept.Frontmatter.Generated.By

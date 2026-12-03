@@ -30,7 +30,7 @@ func TestConceptProperties(t *testing.T) {
 		Body: "# Users",
 	}
 
-	properties, err := conceptProperties("sample", concept)
+	properties, err := conceptProperties("sample", "", concept)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +129,14 @@ func TestCreateBundleGraphUpsertsParsedSample(t *testing.T) {
 		t.Fatalf("got %d queried concepts, want %d", got, want)
 	}
 
+	matches, err := searchStoredConceptMatches(conn, bundleID, "customer demographics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) == 0 || matches[0].ID != "tables/users" {
+		t.Fatalf("full-text search returned unexpected matches: %#v", matches)
+	}
+
 	results, err := searchStoredConcepts(conn, bundleID, "demographic", "", "", false)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +168,7 @@ func TestCreateBundleGraphUpsertsParsedSample(t *testing.T) {
 			t.Fatalf("stored citation %d = %#v, want %#v", i, citation, original.Citations[i])
 		}
 	}
-	if got, want := document.ResolvedQuery(bundle.Path), original.ResolvedQuery(bundle.Path); got != want {
+	if got, want := concept.ResolvedQuery, original.ResolvedQuery(bundle.Path); got != want {
 		t.Fatalf("stored resolved query = %q, want %q", got, want)
 	}
 
@@ -217,5 +225,26 @@ func TestMCPGraphToolsQueryRelateStore(t *testing.T) {
 	}
 	if len(assembled.Nodes) == 0 || !strings.Contains(assembled.Context, "tables/users") {
 		t.Fatalf("assemble_context returned unexpected result: %#v", assembled)
+	}
+
+	_, queried, err := server.handleAskKnowledgeBase(context.Background(), nil, AskKnowledgeBaseArgs{Query: "customer demographics"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queried.SeedConcept != "tables/users" || len(queried.MatchedConcepts) == 0 ||
+		queried.MatchedConcepts[0] != "tables/users" ||
+		!strings.Contains(queried.Context, "Matched concept IDs:") ||
+		!strings.Contains(queried.Context, "tables/users") ||
+		len(queried.Context) > maxAskContextCharacters {
+		t.Fatalf("ask_knowledge_base returned unexpected graph results: %#v", queried)
+	}
+
+	_, noMatches, err := server.handleAskKnowledgeBase(context.Background(), nil, AskKnowledgeBaseArgs{Query: "zzqxyznonexistentterm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noMatches.SeedConcept != "" || len(noMatches.MatchedConcepts) != 0 ||
+		noMatches.Context != "No concepts matched the query." {
+		t.Fatalf("unexpected result for unmatched query: %#v", noMatches)
 	}
 }
