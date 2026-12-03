@@ -1,98 +1,119 @@
 # OKF Relate
 
-This repository takes the Open Knowledge Format
+OKF-Relate is a cli command that turns an [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/) knowledge bundle into a
+RelateDB graph that agents and developers can explore through MCP or persist
+as a `.rl` database file.
 
-This example parses `testdata/bundles/sample` with the OKF Go parser and
-upserts its bundle and concepts into a persistent Relate graph. Concepts are
-connected to their bundle with `CONTAINS`, and resolvable local Markdown links
-become `LINKS_TO` relationships. Concept identity is scoped by the configured
-`bundleId` and `conceptId`, so rerunning the example updates the same nodes.
+## The problem this solves
 
-The graph store is `graph/my_graph.rl`. Run the app with:
+Engineering knowledge is often spread across specifications, architecture
+decisions, design notes, and operational documentation. Markdown is easy to
+author and review, but its concepts and cross-references are difficult for
+tools to traverse consistently. OKF-Relate reads those bundles, represents
+their concepts and local links as graph nodes and relationships, and makes
+that connected context available through graph-backed search and MCP tools.
 
-```bash
-go run .
-```
+The project is a practical example of using Relate's embedded graph engine
+for an agent-facing knowledge workflow: it imports concepts into Relate,
+preserves links between them, and supports both an in-memory MCP service and
+a durable graph export. It does not generate an LLM answer; agents can use
+the graph context and MCP tools in their own workflow.
 
-The example stores parsed concept metadata, YAML-serialized frontmatter, and
-Markdown body. It does not yet create provenance, verification, computation,
-or asset nodes from the full model in [docs/graph-spec.md](docs/graph-spec.md).
+Refer to the [current usecases](https://github.com/open-knowledge-format/open-knowledge-format/tree/main/usecases/) -- (as of 12/03/2026 there are none added to the repo) and the community [proposed open ideas](https://github.com/open-knowledge-format/open-knowledge-format/pulls?q=is%3Apr+state%3Aopen+usecase) for usecases for OKF.
 
-## Technical Overview
+## Getting started
 
-This repository implements the core logic for persisting Open Knowledge Format (OKF) concepts into a graph database (Relate). OKF is a vendor-neutral format that allows metadata, schemata, and computations to be represented as structured Markdown files. This project bridges the gap between unstructured documentation and graph-based knowledge representation.
+- [How it works and usage examples](docs/how.md) - Choose an included bundle, run it over MCP, or export it to a persistent RelateDB (.rl) graph.
+- [Graph Specification](docs/graph-spec.md) - The graph schema for the OKF and example queries.
+- Capabilities
+  - [Export Command](docs/export.md) - Export an OKF bundle to a persistent RelateDB graph.
+  - [MCP Command](docs/mcp.md) - MCP resources, tools, graph model, and backing queries.
+- [Dev Playbook](./dev.md) - Playbooks for Development environment and setup
+- [Hackathon and Relate context](docs/relate.md) - Official rules, the project use case, and the Relate product fit.
 
-**Key Concepts:**
+## Bundles to explore
 
-*   **Knowledge Bundle:** A collection of OKF concepts.
-*   **Concept:** A single unit of knowledge (e.g., a database table, a metric, a playbook) defined by its frontmatter.
-*   **Relate Graph:** The persistent store for these concepts and their relationships.
+The same commands work with these included bundles:
 
-## 🚀 Hackathon Significance
+| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use Case                      |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple Wiki-as-a-file         |
+| [`docs/`](docs/index.md)                                                             | This project's OKF documentation bundle.                                                                                                                                                                                                                                                                           | Product Documentation Serving |
+| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review/planning material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software Factory              |
 
-This project was developed as part of the relatedb Hackathon, demonstrating how AI agents can automatically harvest, model, and structure real-world data into a standardized, verifiable knowledge graph using OKF. This capability is crucial for building auditable and trustworthy AI systems, allowing agents to reason over sanctioned data sources (e.g., audited metrics or database schemas).
+## Experiment
 
-## Development Environment
-
-Open this repository folder in VS Code, then choose **Dev Containers: Reopen in
-Container**. The repository is bind-mounted into `/workspaces/<folder-name>`, so
-edits in VS Code update the local checkout and remain available after the container
-is rebuilt. Once attached, open a terminal in VS Code to run Make targets. The
-container includes Go 1.27, CGO build tools, Make, Git, and the Relate FFI library.
-Using this Linux environment is recommended because the Go SDK uses CGO.
-
-The repository exposes standard Make targets:
-
-```bash
-make setup       # download the native Relate FFI library
-make deps        # download Go dependencies
-make fmt         # format Go source
-make fmt-check   # verify Go source formatting
-make vet         # run go vet ./...
-make test        # run go test -count=1 ./...
-make build       # build bin/okf-relate
-make run         # run the application
-make start       # start alias for make run
-make check       # fmt-check, vet, and test
-make docker-build
-make docker-run
-```
-
-Alternatively, run the sample bundle export with Docker Compose:
-
-```bash
-docker compose up --build
-```
-
-The published image is multi-platform for Linux `amd64` and `arm64`. After the
-first successful publish, pull and run it with:
+The quickest way to get started is with the Docker image. These examples use
+the `docs/` directory for simplicity.
 
 ```bash
 docker pull ghcr.io/wagnerjt/okf-relate:latest
 docker run --rm ghcr.io/wagnerjt/okf-relate:latest version
 ```
 
-Pushes to `main` publish the `main` tag; semantic version tags such as `v1.2.3`
-publish `1.2.3`, `1.2`, `1`, and `latest`.
-The CLI's `version` command reports the release version, source commit, and UTC
-image build time.
+### Export the OKF bundle as a RelateDB `.rl` file
 
-The container image is also an `okf-relate` CLI entrypoint. To run a different
-command, pass it after the image name:
+Run this from the directory where you want the `okf-relate` checkout created; the command mounts that cloned directory into the container.
 
 ```bash
-make docker-build
+git clone https://github.com/wagnerjt/okf-relate.git
+cd okf-relate
 docker run --rm \
-  --mount "type=bind,source=$PWD,target=/workspace" \
+  --mount "type=bind,source=$PWD/okf-relate,target=/workspace" \
   --workdir /workspace \
-  okf-relate export relate \
-  --bundle testdata/bundles/sample \
-  --bundle-id sample \
+  ghcr.io/wagnerjt/okf-relate:latest export relate \
+  --bundle docs/ \
+  --bundle-id okf-relate-docs \
   --output graph/my_graph.rl
 ```
 
-With Compose, override the sample export command to run another CLI command:
+> This mounts the cloned checkout into the container so the CLI can read
+> `docs/` and write the resulting graph under `graph/`. You can then use Relate
+> tools such as `relate push` to push the subgraph identified by
+> `okf-relate-docs` into a Neo4j graph.
+
+### Serve the OKF bundle via MCP
 
 ```bash
-docker compose run --build --rm relate-example version
+docker run --rm --publish 8080:8080 \
+  --mount "type=bind,source=$PWD/okf-relate,target=/workspace,readonly" \
+  --workdir /workspace \
+  ghcr.io/wagnerjt/okf-relate:latest \
+  mcp --bundle docs/ --port 8080
 ```
+
+Use `docs` or `testdata/bundles/sample` as the `--bundle` value to try the
+other included examples.
+From the repository root, the equivalent Docker Compose commands are:
+
+```bash
+# Export the docs bundle once.
+docker compose --profile export run --build --rm export-docs
+
+# Serve the docs bundle over MCP.
+docker compose up --build relate-example
+```
+
+The MCP server is available at `http://127.0.0.1:8080/mcp`.
+
+> _Note_: The image contains the CLI, not the sample bundle files. To serve a
+> bundle, mount the checkout and publish the HTTP port. HTTP is the default
+> transport for the `mcp` command:
+
+## Hackathon fit
+
+The [official rules](https://relate.devpost.com/rules) call for an original
+project that uses Relate, with setup instructions and a demo. This project
+uses the Relate Go client and embedded graph to connect bundle concepts and
+their local Markdown links, then exposes that graph through MCP or a
+persistent export. Refer to the [hackathon doc](./docs/relate.md) for more context.
+
+## Acknowledgments
+
+Thank you to [Abdul Salam (`abcubed3`)](https://github.com/abcubed3) for
+creating [OKF-Go](https://github.com/abcubed3/okf/) and for the substantial
+work and tooling he has contributed to the OKF ecosystem. This project builds
+on the SDK's bundle models and parser. RelateDB and Cypher provide this
+project's graph storage and query layer; for bounded context assembly, it
+still uses OKF-Go's BFS assembler on graph data read from Relate. See the
+[OKF-Go integration concept](docs/okf-go.md) for details.

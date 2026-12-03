@@ -22,19 +22,11 @@ aliases for the RelateDB export type.
 From the repository root:
 
 ```sh
-go run ./cmd/okf-relate/main.go export relate \
-  --bundle testdata/bundles/sample \
-  --bundle-id sample \
-  --output graph/sample.rl
+go run export relate \
+  --bundle docs \
+  --bundle-id okf-relate-docs \
+  --output graph/okf-relate-docs.rl
 ```
-
-## Options
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--bundle` | `.` | Path to the OKF bundle directory. |
-| `--bundle-id` | A generated UUID | Stable identity used to scope this bundle's graph nodes. |
-| `--output` | `graph.rl` | Destination path for the RelateDB graph file. Parent directories are created when needed. |
 
 The command resolves and parses the bundle, opens the destination with the
 Relate Go client, and upserts the bundle and concept nodes. It stores bundle
@@ -51,3 +43,14 @@ deleted; use a fresh output file when you need a clean rebuild.
 Export creates a persistent graph; it does not start an MCP server. To serve
 a bundle through MCP, use the [MCP server capability](mcp.md). For an overview
 of both workflows, see the [usage guide](how.md).
+
+_Note:_ For an upstream-sized software-factory corpus, use
+`testdata/bundles/relatedb-okf-docs` as the bundle as the bundle ID. See the [usage guide](how.md) for all included bundle options.
+
+## Options
+
+| Flag          | Default          | Description                                                                               |
+| ------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| `--bundle`    | `.`              | Path to the OKF bundle directory.                                                         |
+| `--bundle-id` | A generated UUID | Stable identity used to scope this bundle's graph nodes.                                  |
+| `--output`    | `graph.rl`       | Destination path for the RelateDB graph file. Parent directories are created when needed. |

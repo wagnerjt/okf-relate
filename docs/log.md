@@ -1,3 +1,11 @@
+# 2026-12-03
+
+- **README and usage guide**: Clarified the engineering-knowledge use case, documented the hackathon submission expectations, and added runnable examples for the project docs, sample, and Relate v1.5.0 documentation bundles.
+- **Hackathon concept**: Linked the official rules and Relate product context, and described how connected OKF concepts address the software-factory documentation use case.
+- **Make targets**: Pointed build, run, and formatting at the CLI and internal Go packages.
+- **OKF-Go acknowledgment**: Thanked Abdul Salam (`abcubed3`) for the upstream SDK and documented the boundary between reused SDK assembly and RelateDB/Cypher graph queries.
+- **Docker Compose**: Added separate docs-bundle MCP and one-shot export services, and updated the README and developer playbook with their commands.
+
 # 2026-12-02
 
 - **Docs**: Created the mcp, export, and dev okf concepts

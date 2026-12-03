@@ -3,7 +3,7 @@ type: Specification
 title: "OKF v0.3 Graph Model Specification"
 description: "A design specification detailing how Open Knowledge Format (OKF) v0.3 bundles should be represented in a Relate graph store. It covers node labels, relationship types, constraints, and query examples."
 tags: ["design", "graph-model", "relate", "architecture"]
-status: "draft"
+status: "stable"
 generated:
   by: "agent/okf-skill"
   at: "2026-12-02T12:00:00Z"

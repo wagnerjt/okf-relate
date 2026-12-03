@@ -9,8 +9,10 @@ license: "Apache-2.0"
 
 This bundle documents the project's structure and usage guidelines for a technical audience.
 
-- [How](how.md) - How bundle parsing, MCP serving, and graph export fit together.
+- [How and usage examples](how.md) - Choose an included bundle, run it over MCP, or export it to a persistent RelateDB graph.
 - [MCP server](mcp.md) - MCP resources, tools, graph model, and backing queries.
 - [Export CLI](export.md) - Export an OKF bundle to a persistent RelateDB graph.
 - [Graph Specification](graph-spec.md) - The graph schema for the OKF and example queries.
-- [RelateDB](relate.md) - RelateDB information and usage notes.
+- [Hackathon and Relate context](relate.md) - Official rules, the project use case, and the Relate product fit.
+- [OKF-Go SDK integration](okf-go.md) - Acknowledgment of the upstream SDK and how this project combines it with RelateDB and Cypher.
+- [Playbook](./playbook) - Playbooks for runtime and support

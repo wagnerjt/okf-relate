@@ -3,7 +3,7 @@ type: Capability
 title: OKF-Relate MCP server
 description: "Serves an OKF bundle as MCP resources and graph-backed tools using an in-memory RelateDB graph."
 tags: ["mcp", "relatedb", "okf", "capability"]
-status: draft
+status: stable
 generated:
   by: "agent/okf-skill"
   at: "2026-12-02T12:00:00Z"
@@ -20,17 +20,15 @@ in-memory RelateDB graph, and exposes the graph through the Model Context
 Protocol (MCP) over Streamable HTTP. The MCP server does not read an exported
 `.rl` file; it builds its own temporary graph from the bundle directory.
 
-Run it from the repository root:
+Run it from the repository root after `make deps` has installed the Relate FFI library and Go dependencies:
 
 ```sh
-go run ./cmd/okf-relate/main.go mcp \
-  --bundle testdata/bundles/sample \
+go run mcp \
+  --bundle docs \
   --port 8080
 ```
 
-The default port is `8080`. Keep the process running while the MCP client is
-connected. An HTTP client can use `http://127.0.0.1:8080/mcp`. In VS Code's
-editor-managed MCP configuration, the server entry has this shape:
+The default port is `8080`. Keep the process running while the MCP client is connected. An HTTP client can use `http://127.0.0.1:8080/mcp`. In VS Code's editor-managed MCP configuration, the server entry has this shape:
 
 ```json
 {
@@ -43,8 +41,12 @@ editor-managed MCP configuration, the server entry has this shape:
 }
 ```
 
-VS Code's native Copilot configuration uses a separate `mcpServers` format;
-use the format appropriate for the selected Copilot harness.
+VS Code's native Copilot configuration uses a separate `mcpServers` format; use the format appropriate for the selected Copilot harness.
+
+To serve another included corpus, replace `docs` with
+`testdata/bundles/sample` or `testdata/bundles/relatedb-okf-docs`. The latter
+is a software-factory example pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0);
+see the [usage guide](how.md) for bundle details.
 
 `GET /health` returns `200 OK` while the HTTP server is running. `GET /ready`
 returns `503 Service Unavailable` when no graph is loaded and `200 OK` after
@@ -75,9 +77,9 @@ the old database after active requests finish.
 
 ## MCP resources
 
-* `okf://index` builds a Markdown bundle index from the `:Bundle` properties
+- `okf://index` builds a Markdown bundle index from the `:Bundle` properties
   and its contained concepts.
-* `okf://concept/{+id}` returns the stored concept as Markdown frontmatter
+- `okf://concept/{+id}` returns the stored concept as Markdown frontmatter
   followed by its body.
 
 Both resources query the in-memory Relate graph for each read. A missing
@@ -90,13 +92,13 @@ All tools read from the Relate graph. `list_concepts` and `search_concepts`
 return summaries containing concept IDs, type, title, description, tags,
 status, trust tier, and replacement ID where present.
 
-| Tool | Inputs | Behavior |
-| --- | --- | --- |
-| `list_concepts` | `exclude_deprecated` | Lists contained concepts in ID order; optionally omits deprecated concepts. |
-| `search_concepts` | `query`, `type`, `tag`, `exclude_deprecated` | Fetches the bundle's concepts, then applies case-insensitive type/tag filters and an all-query-token substring match over ID, title, description, body, and tags. |
-| `get_concept` | `id` | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations. |
-| `assemble_context` | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context. |
-| `ask_knowledge_base` | `query`, optional `seed_concept`, `depth` | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer. |
+| Tool                 | Inputs                                            | Behavior                                                                                                                                                                                              |
+| -------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_concepts`      | `exclude_deprecated`                              | Lists contained concepts in ID order; optionally omits deprecated concepts.                                                                                                                           |
+| `search_concepts`    | `query`, `type`, `tag`, `exclude_deprecated`      | Fetches the bundle's concepts, then applies case-insensitive type/tag filters and an all-query-token substring match over ID, title, description, body, and tags.                                     |
+| `get_concept`        | `id`                                              | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations.                                                                                                    |
+| `assemble_context`   | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context.                                                             |
+| `ask_knowledge_base` | `query`, optional `seed_concept`, `depth`         | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer. |
 
 `list_concepts`, `search_concepts`, and `get_concept` query the
 `(:Bundle)-[:CONTAINS]->(:Concept)` model. The main list query is:
