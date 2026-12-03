@@ -1,5 +1,7 @@
 # 2026-12-02
 
+- **Docs**: Created the mcp, export, and dev okf concepts
+- **CLI**: Created the initial okf-relate cli with the `mcp` command
 - **CLI**: Created the initial okf-relate cli with the `export` command
 - **Docs/relate.md**: Updated to include a Technical Overview and CLI reference section for general technical groups.
 - **Docs/graph-spec.md**: Updated with a polished, versioned OKF concept outlining the proposed graph model, constraints, and Cypher examples.

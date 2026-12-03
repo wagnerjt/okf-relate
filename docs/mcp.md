@@ -46,6 +46,13 @@ editor-managed MCP configuration, the server entry has this shape:
 VS Code's native Copilot configuration uses a separate `mcpServers` format;
 use the format appropriate for the selected Copilot harness.
 
+`GET /health` returns `200 OK` while the HTTP server is running. `GET /ready`
+returns `503 Service Unavailable` when no graph is loaded and `200 OK` after
+the bundle has been parsed and imported. Initial loading currently completes
+before the HTTP listener starts, so probes during startup receive a connection
+error until the listener is available. The server logs the initial
+parse-and-load duration to stderr before it starts listening.
+
 ## Graph construction and lifecycle
 
 At startup the OKF parser reads the bundle directory. The importer creates a
