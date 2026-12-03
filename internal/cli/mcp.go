@@ -1,21 +1,20 @@
 package cli
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/abcubed3/okf/pkg/parser"
-	"github.com/abcubed3/okf/pkg/server/mcp"
+	"github.com/wagnerjt/okf-relate/internal/relatedb"
 )
 
 // RunMCP starts the MCP (Model Context Protocol) server over either Stdio or HTTP transport.
 func RunMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	bundlePath := fs.String("bundle", ".", "Path to the OKF knowledge bundle directory (or <org>/<bundle> with --remote)")
-	transport := fs.String("transport", "stdio", "Transport mode: 'stdio' or 'http'")
+	bundlePath := fs.String("bundle", ".", "Path to the OKF knowledge bundle directory")
 	port := fs.Int("port", 8080, "Port for HTTP transport server")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -32,24 +31,17 @@ func RunMCP(args []string) error {
 		return fmt.Errorf("failed to resolve absolute path for bundle: %w", err)
 	}
 
-	srv, err := mcp.NewMCPServer(absPath)
+	loadStarted := time.Now()
+	srv, err := relatedb.NewMCPServer(absPath)
 	if err != nil {
 		return fmt.Errorf("failed to initialize MCP server: %w", err)
 	}
+	fmt.Fprintf(os.Stderr, "Parsed and loaded OKF bundle in %s\n", time.Since(loadStarted))
 
-	ctx := context.Background()
-
-	if *transport == "http" {
-		addr := fmt.Sprintf(":%d", *port)
-		fmt.Fprintf(os.Stderr, "Starting okf-relate MCP Server over HTTP at http://localhost%s...\n", addr)
-		if err := srv.StartHTTP(addr); err != nil {
-			return fmt.Errorf("server failed: %w", err)
-		}
-	} else {
-		fmt.Fprintln(os.Stderr, "Starting okf-relate MCP Server over Stdio...")
-		if err := srv.StartStdio(ctx); err != nil {
-			return fmt.Errorf("server failed: %w", err)
-		}
+	addr := fmt.Sprintf(":%d", *port)
+	fmt.Fprintf(os.Stderr, "Starting okf-relate MCP Server over HTTP at http://localhost%s...\n", addr)
+	if err := srv.StartHTTP(addr); err != nil {
+		return fmt.Errorf("server failed: %w", err)
 	}
 	return nil
 }

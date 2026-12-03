@@ -1,106 +1,78 @@
 ---
 type: Guide
-title: Running the Go example
-description: "Instructions and Dockerfile setup for running the Relate Go example using a Distroless runtime environment."
-tags: ["end-user", "deployment", "docker", "runtime", "devops"]
-status: "draft"
-generated:
-  by: "agent/okf-skill"
-  at: "2026-12-02T12:00:00Z"
-
-verified:
-  - by: "human:wagnerjt"
-    at: "2026-12-02T12:20:00Z"
+title: How OKF-Relate works
+description: "How OKF bundles are parsed into RelateDB graphs, served through MCP, and exported to persistent graph files."
+tags: ["guide", "usage", "mcp", "export", "relatedb"]
+status: draft
 ---
 
-# Running the Go example
+# How OKF-Relate works
 
-The Relate Go client uses cgo and dynamically links `librelate_ffi.so`. The
-library in the Linux release archive requires glibc 2.38, so use a builder and
-Distroless runtime based on Debian 13 (Trixie), not an older Debian image.
+OKF-Relate reads an OKF bundle, parses its concepts and links, then stores
+them as a RelateDB graph. The same graph model powers two workflows:
 
-The `.so` is needed both while linking the Go binary and when running it. The
-`.a` is not needed for this dynamic-linking setup. The Go client module
-provides its own header.
+1. **Serve the source bundle over MCP.** The server creates a temporary
+   in-memory graph and exposes resources and graph-backed tools.
+2. **Export a persistent graph.** The CLI writes a `.rl` database file that
+   can be opened separately with RelateDB tools.
 
-To fetch the files, run this:
+The graph has a `:Bundle` node, `:Concept` nodes, `CONTAINS` relationships
+from the bundle, and `LINKS_TO` relationships for resolvable local Markdown
+links. Concept properties preserve the parsed frontmatter and Markdown body,
+along with searchable text and selected derived metadata.
 
-```sh
-export VERSION=v1.5.0
-curl -L https://github.com/relatedb/relate/releases/download/$VERSION/relate-ffi-x86_64-unknown-linux-gnu.tar.gz -o relate-ffi-x86_64-unknown-linux-gnu.tar.gz
-mkdir -p relate-ffi-x86_64-unknown-linux-gnu
-tar -xzf relate-ffi-x86_64-unknown-linux-gnu.tar.gz -C relate-ffi-x86_64-unknown-linux-gnu
-```
+## Run the MCP server
 
-You should have a directory like:
-
-```tree
-/relate
-├── main.go
-├── Containerfile
-└── relate-ffi-x86_64-unknown-linux-gnu/
-    └── include/
-    └── librelate_ffi.a
-    └── librelate_ffi.so
-```
-
-## Containerfile
-
-This example expects `go.mod`, `go.sum`, and `main.go` at the repository root,
-and the extracted shared library at
-`relate-ffi-x86_64-unknown-linux-gnu/librelate_ffi.so`.
-
-```dockerfile
-FROM golang:1.27.4-trixie AS builder
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /src
-COPY go.mod go.sum main.go ./
-COPY relate-ffi-x86_64-unknown-linux-gnu/librelate_ffi.so /usr/local/lib/
-
-RUN go mod download
-ENV CGO_LDFLAGS="-L/usr/local/lib"
-RUN mkdir -p /out && go build -o /out/main ./main.go
-
-# Prepare a volume mount point owned by the Distroless nonroot user (UID 65532).
-RUN mkdir -p /data && chown 65532:65532 /data
-
-FROM gcr.io/distroless/cc-debian13:nonroot
-WORKDIR /data
-
-COPY --from=builder /out/main /app/main
-COPY --from=builder /usr/local/lib/librelate_ffi.so /usr/local/lib/
-COPY --from=builder --chown=65532:65532 /data /data
-
-ENV LD_LIBRARY_PATH=/usr/local/lib
-VOLUME ["/data"]
-ENTRYPOINT ["/app/main"]
-```
-
-The `cc-debian13` image supplies the glibc and C/C++ runtime needed by the Go
-binary and Relate shared library. The Relate `.so` is copied into the runtime
-image and made discoverable through `LD_LIBRARY_PATH`.
-
-## Build and run
-
-Run these commands from the repository root so the native library is included
-in the Docker build context:
+From the repository root, start the HTTP MCP server with a bundle directory:
 
 ```sh
-docker build -f Containerfile -t relate-app .
-docker run --rm --mount source=relate-data,target=/data relate-app
+go run ./cmd/okf-relate/main.go mcp \
+  --bundle testdata/bundles/sample \
+  --port 8080
 ```
 
-The named volume persists database files between container runs. The example
-uses `./my_graph.rl`, which resolves under `/data` because that is the
-container's working directory. Remove any startup code that deletes the
-database file (such as `os.Remove(storePath)`) if the data should persist.
+The server defaults to port `8080`; the example endpoint is
+`http://127.0.0.1:8080/mcp`. Keep the command running while the MCP client is
+connected. The MCP server parses the bundle and constructs its own in-memory
+RelateDB graph; it does not open a graph file produced by `export`.
 
-For a bind mount instead of a named volume, ensure the host directory is
-writable by the container's nonroot user. Docker Desktop's bind-mount
-permission behavior may differ from Linux.
+For the resource URIs, tool inputs, graph queries, reload behavior, and
+VS Code connection details, see the [MCP server capability](mcp.md).
 
-Distroless images do not include a shell or debugging utilities. Run the
-application directly as the entrypoint; for debugging, use a separate
-non-Distroless development image.
+## Export a persistent graph
+
+To create a RelateDB `.rl` file, run:
+
+```sh
+go run ./cmd/okf-relate/main.go export relate \
+  --bundle testdata/bundles/sample \
+  --bundle-id sample \
+  --output graph/sample.rl
+```
+
+Use a stable `--bundle-id` when updating the same bundle. The command creates
+the output directory when needed and upserts the bundle and concept nodes.
+The `relate` export type also accepts the alias `relatedb`.
+
+The resulting file is persistent and can be opened by the RelateDB CLI, for
+example:
+
+```sh
+relate serve --database ./graph/sample.rl --bolt 7687 --read-only
+```
+
+For flag defaults, graph contents, and merge behavior, see the
+[export CLI capability](export.md). See [RelateDB](relate.md) for additional
+CLI notes.
+
+## Choosing a workflow
+
+Use MCP when an agent needs live access to bundle concepts through
+`list_concepts`, `search_concepts`, `get_concept`, `assemble_context`, or
+`ask_knowledge_base`. The last tool uses Relate full-text search to select a
+concept and returns matched IDs plus related graph context; it does not
+generate an LLM answer.
+
+Use `export relate` when another RelateDB process or client needs a durable
+`.rl` graph. Both workflows use the same graph-building code, but the MCP
+server's in-memory database and the exported file have separate lifecycles.

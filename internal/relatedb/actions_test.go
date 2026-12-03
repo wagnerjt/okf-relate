@@ -2,6 +2,8 @@ package relatedb
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,7 +32,7 @@ func TestConceptProperties(t *testing.T) {
 		Body: "# Users",
 	}
 
-	properties, err := conceptProperties("sample", concept)
+	properties, err := conceptProperties("sample", "", concept)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +92,15 @@ func TestCreateBundleGraphUpsertsParsedSample(t *testing.T) {
 		}
 	}
 
+	graphBundle, found, err := queryStoredBundle(conn, bundleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found || graphBundle.Title != bundle.Title || graphBundle.Description != bundle.Description ||
+		graphBundle.OKFVersion != bundle.OKFVersion || graphBundle.License != bundle.License {
+		t.Fatalf("unexpected stored bundle metadata: %#v, found=%t", graphBundle, found)
+	}
+
 	result, err := conn.Query(`
 		MATCH (b:Bundle {bundleId: 'sample'})-[:CONTAINS]->(c:Concept)
 		RETURN count(c)
@@ -110,5 +121,160 @@ func TestCreateBundleGraphUpsertsParsedSample(t *testing.T) {
 	}
 	if got, ok := result.Rows[0][0].(int64); !ok || got != 6 {
 		t.Fatalf("got %#v in-bundle Markdown links after two imports, want 6", result.Rows[0][0])
+	}
+
+	concepts, err := listStoredConcepts(conn, bundleID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(concepts), len(bundle.Concepts); got != want {
+		t.Fatalf("got %d queried concepts, want %d", got, want)
+	}
+
+	matches, err := searchStoredConceptMatches(conn, bundleID, "customer demographics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) == 0 || matches[0].ID != "tables/users" {
+		t.Fatalf("full-text search returned unexpected matches: %#v", matches)
+	}
+
+	results, err := searchStoredConcepts(conn, bundleID, "demographic", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) == 0 || results[0].ID != "tables/users" {
+		t.Fatalf("search did not return tables/users: %#v", results)
+	}
+
+	concept, exists, err := getStoredConcept(conn, bundleID, "tables/users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exists || concept.Path != "tables/users.md" || concept.BodyMarkdown == "" {
+		t.Fatalf("unexpected stored concept: %#v, exists=%t", concept, exists)
+	}
+	document, err := storedConceptDocument(*concept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, exists := bundle.GetConcept("tables/users")
+	if !exists {
+		t.Fatal("tables/users missing from parsed bundle")
+	}
+	if got, want := len(document.Citations), len(original.Citations); got != want {
+		t.Fatalf("got %d stored citations, want %d", got, want)
+	}
+	for i, citation := range document.Citations {
+		if citation != original.Citations[i] {
+			t.Fatalf("stored citation %d = %#v, want %#v", i, citation, original.Citations[i])
+		}
+	}
+	if got, want := concept.ResolvedQuery, original.ResolvedQuery(bundle.Path); got != want {
+		t.Fatalf("stored resolved query = %q, want %q", got, want)
+	}
+
+	graph, err := loadStoredAssemblyGraph(conn, bundleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(graph.Nodes), len(bundle.Concepts); got != want {
+		t.Fatalf("got %d graph nodes, want %d", got, want)
+	}
+	linkCount := 0
+	for _, node := range graph.Nodes {
+		linkCount += len(node.OutLinks)
+	}
+	if linkCount != 6 {
+		t.Fatalf("got %d links in the loaded graph, want 6", linkCount)
+	}
+}
+
+func TestMCPGraphToolsQueryRelateStore(t *testing.T) {
+	server, err := NewMCPServer(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	_, listed, err := server.handleListConcepts(context.Background(), nil, ListConceptsArgs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Concepts) == 0 {
+		t.Fatal("list_concepts returned no concepts")
+	}
+
+	_, searched, err := server.handleSearchConcepts(context.Background(), nil, SearchConceptsArgs{Query: "demographic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(searched.Concepts) == 0 || searched.Concepts[0].ID != "tables/users" {
+		t.Fatalf("search_concepts returned unexpected results: %#v", searched.Concepts)
+	}
+
+	_, concept, err := server.handleGetConcept(context.Background(), nil, GetConceptArgs{ID: "tables/users"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if concept.Path != "tables/users.md" || concept.Body == "" {
+		t.Fatalf("get_concept returned unexpected result: %#v", concept)
+	}
+
+	_, assembled, err := server.handleAssembleContext(context.Background(), nil, AssembleContextArgs{ID: "tables/users"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(assembled.Nodes) == 0 || !strings.Contains(assembled.Context, "tables/users") {
+		t.Fatalf("assemble_context returned unexpected result: %#v", assembled)
+	}
+
+	_, queried, err := server.handleAskKnowledgeBase(context.Background(), nil, AskKnowledgeBaseArgs{Query: "customer demographics"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queried.SeedConcept != "tables/users" || len(queried.MatchedConcepts) == 0 ||
+		queried.MatchedConcepts[0] != "tables/users" ||
+		!strings.Contains(queried.Context, "Matched concept IDs:") ||
+		!strings.Contains(queried.Context, "tables/users") ||
+		len(queried.Context) > maxAskContextCharacters {
+		t.Fatalf("ask_knowledge_base returned unexpected graph results: %#v", queried)
+	}
+
+	_, noMatches, err := server.handleAskKnowledgeBase(context.Background(), nil, AskKnowledgeBaseArgs{Query: "zzqxyznonexistentterm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noMatches.SeedConcept != "" || len(noMatches.MatchedConcepts) != 0 ||
+		noMatches.Context != "No concepts matched the query." {
+		t.Fatalf("unexpected result for unmatched query: %#v", noMatches)
+	}
+}
+
+func TestMCPHealthAndReadyEndpoints(t *testing.T) {
+	unreadyHandler := (&Server{}).httpHandler()
+
+	healthResponse := httptest.NewRecorder()
+	unreadyHandler.ServeHTTP(healthResponse, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if healthResponse.Code != http.StatusOK {
+		t.Fatalf("/health returned %d, want %d", healthResponse.Code, http.StatusOK)
+	}
+
+	unreadyResponse := httptest.NewRecorder()
+	unreadyHandler.ServeHTTP(unreadyResponse, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if unreadyResponse.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/ready before loading returned %d, want %d", unreadyResponse.Code, http.StatusServiceUnavailable)
+	}
+
+	server, err := NewMCPServer(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	readyResponse := httptest.NewRecorder()
+	server.httpHandler().ServeHTTP(readyResponse, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if readyResponse.Code != http.StatusOK {
+		t.Fatalf("/ready after loading returned %d, want %d", readyResponse.Code, http.StatusOK)
 	}
 }
