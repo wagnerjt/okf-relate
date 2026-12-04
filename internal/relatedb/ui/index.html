@@ -16,6 +16,11 @@
     <span class="version-pill" id="bundle-version" hidden></span>
   </div>
 
+  <nav class="main-view-nav" role="tablist" aria-label="Application views">
+    <button type="button" class="main-view-tab active" id="nav-explore" role="tab" aria-selected="true" aria-controls="view-explorer">Explore</button>
+    <button type="button" class="main-view-tab" id="nav-query" role="tab" aria-selected="false" aria-controls="view-query">Filter</button>
+  </nav>
+
   <div class="header-actions">
     <span class="pending-badge" id="pending-badge" hidden>Loading...</span>
     <button type="button" class="ctrl-btn help-btn" id="help-btn" aria-haspopup="dialog">Help</button>
@@ -65,7 +70,7 @@
 <main class="view-container">
 
   <!-- ═══ View 1: Explorer ═══ -->
-  <section class="view-panel" id="view-explorer">
+  <section class="view-panel" id="view-explorer" role="tabpanel" aria-labelledby="nav-explore">
     <aside class="explorer-sidebar">
       <div class="sidebar-filters">
         <div class="search-wrap">
@@ -194,6 +199,88 @@
           </section>
         </article>
       </section>
+    </div>
+  </section>
+
+  <!-- ═══ View 2: Query ═══ -->
+  <section class="view-panel" id="view-query" role="tabpanel" aria-labelledby="nav-query" hidden>
+    <aside class="query-sidebar">
+      <div class="query-sidebar-header">
+        <h2>Attested Computations</h2>
+        <p>Choose an embedded, read-only query.</p>
+        <label class="search-wrap" for="query-search">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+          </svg>
+          <input id="query-search" type="search" placeholder="Filter by name..." autocomplete="off">
+        </label>
+      </div>
+      <div class="query-sidebar-count" id="query-count" aria-live="polite">Loading computations...</div>
+      <nav class="query-list" id="query-list" aria-label="Available computations"></nav>
+    </aside>
+
+    <div class="query-main">
+      <div class="query-empty" id="query-empty">
+        <div>
+          <h1>Run a graph query</h1>
+          <p>Choose a computation to review its parameters and execute its predefined read-only Cypher.</p>
+        </div>
+      </div>
+
+      <article class="query-detail" id="query-detail" hidden>
+        <header class="query-detail-header">
+          <div>
+            <div class="query-title-meta">
+              <span class="type-chip">Attested Computation</span>
+              <span class="status-chip" id="query-status"></span>
+            </div>
+            <h1 id="query-title"></h1>
+            <p id="query-description"></p>
+          </div>
+        </header>
+
+        <div class="query-layout">
+          <div class="query-config">
+            <details class="query-card query-cypher">
+              <summary>Predefined Cypher</summary>
+              <pre><code id="query-cypher"></code></pre>
+            </details>
+
+            <section class="query-card">
+              <div class="query-card-header">
+                <div>
+                  <h2>Parameters</h2>
+                  <p>Required values must be supplied before execution.</p>
+                </div>
+                <span class="query-runtime" id="query-runtime"></span>
+              </div>
+              <form id="query-parameter-form" novalidate>
+                <div class="query-parameter-fields" id="query-parameter-fields"></div>
+                <p class="query-bundle-note">The active bundle ID is supplied automatically.</p>
+                <div class="query-form-footer">
+                  <span class="query-validation-message" id="query-validation-message" aria-live="polite"></span>
+                  <button type="submit" class="ctrl-btn primary-btn" id="query-run-button" disabled>Run query</button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          <section class="query-results-panel" aria-labelledby="query-results-title" aria-live="polite">
+            <div class="query-results-header">
+              <div>
+                <h2 id="query-results-title">Results</h2>
+                <p id="query-result-summary">Run the computation to see its results.</p>
+              </div>
+              <span class="query-result-count" id="query-result-count"></span>
+            </div>
+            <div class="query-result-message" id="query-result-message">No results yet.</div>
+            <div class="query-result-table-wrap" id="query-result-table-wrap" hidden>
+              <table class="query-result-table" id="query-result-table"></table>
+            </div>
+            <div class="query-receipt" id="query-receipt" hidden></div>
+          </section>
+        </div>
+      </article>
     </div>
   </section>
 

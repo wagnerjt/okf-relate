@@ -1,5 +1,6 @@
 # 2026-12-03
 
+- **MCP Apps**: Added MCP App and documentation + images
 - **Graph query computations**: Added draft, bundle-scoped Attested Computations for each graph query example, with shared executor and receipt-attester contracts.
 - **README and usage guide**: Clarified the engineering-knowledge use case, documented the hackathon submission expectations, and added runnable examples for the project docs, sample, and Relate v1.5.0 documentation bundles.
 - **Hackathon concept**: Linked the official rules and Relate product context, and described how connected OKF concepts address the software-factory documentation use case.

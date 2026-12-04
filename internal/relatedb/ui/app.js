@@ -193,6 +193,12 @@
     searchMatchIds: null,
     lastToolInputArgs: null,
     graph: null,
+    attestedComputations: [],
+    selectedComputation: null,
+    computationsLoaded: false,
+    computationsLoading: false,
+    computationRunning: false,
+    computationRunSequence: 0,
   };
 
   var pendingCount = 0;
@@ -470,6 +476,329 @@
     if (state.graph) {
       state.graph.setVisibleIds(visible);
     }
+  }
+
+  function setMainView(view) {
+    var isQuery = view === 'query';
+    document.getElementById('view-explorer').hidden = isQuery;
+    document.getElementById('view-query').hidden = !isQuery;
+    document.getElementById('nav-explore').classList.toggle('active', !isQuery);
+    document.getElementById('nav-explore').setAttribute('aria-selected', isQuery ? 'false' : 'true');
+    document.getElementById('nav-query').classList.toggle('active', isQuery);
+    document.getElementById('nav-query').setAttribute('aria-selected', isQuery ? 'true' : 'false');
+    if (isQuery) loadAttestedComputations();
+  }
+
+  function loadAttestedComputations() {
+    if (state.computationsLoaded) {
+      renderAttestedComputationList();
+      return;
+    }
+    if (state.computationsLoading) return;
+
+    var list = document.getElementById('query-list');
+    state.computationsLoading = true;
+    document.getElementById('query-count').textContent = 'Loading computations...';
+    list.textContent = '';
+    setPending(true, 'Loading computations...');
+    bridge.callTool('list_attested_computations', {})
+      .then(function (result) {
+        if (isResultError(result)) throw new Error(extractText(result) || 'Unable to load computations.');
+        var payload = extractStructured(result);
+        if (!payload || !Array.isArray(payload.computations)) {
+          throw new Error('The computation catalog returned an invalid response.');
+        }
+        state.attestedComputations = payload.computations.slice();
+        var listConceptIndex = state.attestedComputations.findIndex(function (computation) {
+          return [computation.id, computation.name, computation.title].some(function (value) {
+            return String(value || '').toLowerCase().replace(/[_\s]+/g, '-').indexOf('list-concepts') !== -1;
+          });
+        });
+        if (listConceptIndex > 0) {
+          state.attestedComputations.unshift(state.attestedComputations.splice(listConceptIndex, 1)[0]);
+        }
+        state.computationsLoaded = true;
+        renderAttestedComputationList();
+      })
+      .catch(function (err) {
+        document.getElementById('query-count').textContent = 'Could not load computations';
+        list.textContent = err.message || 'Unable to load computations.';
+      })
+      .then(function () {
+        state.computationsLoading = false;
+        setPending(false);
+      });
+  }
+
+  function renderAttestedComputationList() {
+    if (!state.computationsLoaded) return;
+    var query = (document.getElementById('query-search').value || '').trim().toLowerCase();
+    var list = document.getElementById('query-list');
+    var computations = state.attestedComputations.filter(function (computation) {
+      var searchable = [
+        computation.id,
+        computation.name,
+        computation.title,
+        computation.description,
+      ].join(' ').toLowerCase();
+      return !query || searchable.indexOf(query) !== -1;
+    });
+
+    document.getElementById('query-count').textContent =
+      computations.length + (computations.length === 1 ? ' computation' : ' computations');
+    list.innerHTML = computations.map(function (computation) {
+      var selected = state.selectedComputation && state.selectedComputation.id === computation.id;
+      var status = String(computation.status || '');
+      var statusClass = status.toLowerCase() === 'draft' ? ' status-draft' : '';
+      var statusLabel = status
+        ? ' <span class="query-list-status' + statusClass + '">' + esc(status) + '</span>'
+        : '';
+      return '<button type="button" class="query-list-item' + (selected ? ' active' : '') +
+        '" data-computation-id="' + esc(computation.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+        '<strong>' + esc(computation.title || computation.name || computation.id) + '</strong>' +
+        '<small>' + esc(computation.name || computation.id) + statusLabel + '</small></button>';
+    }).join('');
+
+    list.querySelectorAll('.query-list-item').forEach(function (item) {
+      item.addEventListener('click', function () {
+        selectAttestedComputation(item.getAttribute('data-computation-id'));
+      });
+    });
+
+    if (state.selectedComputation && !computations.some(function (item) {
+      return item.id === state.selectedComputation.id;
+    })) {
+      state.computationRunSequence++;
+      state.computationRunning = false;
+      state.selectedComputation = null;
+      document.getElementById('query-detail').hidden = true;
+      document.getElementById('query-empty').hidden = false;
+      updateQueryRunButton();
+    }
+    if (computations.length === 0) list.textContent = 'No matching computations.';
+  }
+
+  function selectAttestedComputation(id) {
+    var computation = state.attestedComputations.find(function (item) {
+      return item.id === id;
+    });
+    if (!computation) return;
+
+    state.computationRunSequence++;
+    state.computationRunning = false;
+    state.selectedComputation = computation;
+    document.getElementById('query-empty').hidden = true;
+    document.getElementById('query-detail').hidden = false;
+    document.getElementById('query-title').textContent = computation.title || computation.name || computation.id;
+    document.getElementById('query-description').textContent = computation.description || '';
+    var status = String(computation.status || '');
+    var statusEl = document.getElementById('query-status');
+    statusEl.textContent = status || 'unspecified';
+    statusEl.className = 'status-chip' + (status.toLowerCase() === 'draft' ? ' status-draft' : '');
+    document.getElementById('query-runtime').textContent = computation.runtime || '';
+    document.getElementById('query-cypher').innerHTML = esc(computation.query || '')
+      .replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, '<span class="cypher-parameter">$&</span>');
+    document.getElementById('query-validation-message').textContent = '';
+    resetQueryResults();
+    renderQueryParameters(computation);
+    renderAttestedComputationList();
+  }
+
+  function renderQueryParameters(computation) {
+    var container = document.getElementById('query-parameter-fields');
+    container.textContent = '';
+    (computation.parameters || []).forEach(function (parameter, index) {
+      if (parameter.name === 'bundleId') return;
+
+      var type = String(parameter.type || '').toLowerCase();
+      var field = document.createElement('div');
+      field.className = 'query-parameter-field';
+      var inputId = 'query-parameter-' + index;
+      var label = document.createElement('label');
+      label.htmlFor = inputId;
+      label.textContent = parameter.name + ' ';
+      var typeLabel = document.createElement('span');
+      typeLabel.textContent = '(' + type + (parameter.required ? ', required' : ', optional') + ')';
+      label.appendChild(typeLabel);
+
+      var input;
+      if (type === 'boolean' || type === 'bool') {
+        input = document.createElement('select');
+        input.add(new Option('Choose a value', ''));
+        input.add(new Option('True', 'true'));
+        input.add(new Option('False', 'false'));
+      } else {
+        input = document.createElement('input');
+        if (type === 'date') input.type = 'date';
+        else if (type === 'datetime') input.type = 'datetime-local';
+        else if (type === 'integer' || type === 'int' || type === 'number' || type === 'float') {
+          input.type = 'number';
+          if (type === 'integer' || type === 'int') input.step = '1';
+          else input.step = 'any';
+        } else {
+          input.type = 'text';
+        }
+        input.placeholder = parameter.name;
+      }
+      input.id = inputId;
+      input.required = Boolean(parameter.required);
+      input.setAttribute('data-param-name', parameter.name);
+      input.setAttribute('data-param-type', type);
+      field.appendChild(label);
+      field.appendChild(input);
+      container.appendChild(field);
+      input.addEventListener('input', updateQueryRunButton);
+      input.addEventListener('change', updateQueryRunButton);
+    });
+    updateQueryRunButton();
+  }
+
+  function updateQueryRunButton() {
+    var form = document.getElementById('query-parameter-form');
+    var button = document.getElementById('query-run-button');
+    var hasUnsupportedType = false;
+    var hasBlankRequiredString = false;
+    document.querySelectorAll('#query-parameter-fields [data-param-type]').forEach(function (input) {
+      var type = input.getAttribute('data-param-type');
+      if (['string', 'boolean', 'bool', 'date', 'datetime', 'integer', 'int', 'number', 'float'].indexOf(type) === -1) {
+        hasUnsupportedType = true;
+      }
+      if (type === 'string' && input.required && !input.value.trim()) hasBlankRequiredString = true;
+    });
+    var valid = form.checkValidity() && !hasUnsupportedType && !hasBlankRequiredString;
+    document.getElementById('query-validation-message').textContent = hasUnsupportedType
+      ? 'This computation has an unsupported parameter type.'
+      : (state.selectedComputation && !valid ? 'Complete required parameters with valid values.' : '');
+    button.disabled = !state.selectedComputation || !valid || state.computationRunning;
+  }
+
+  function collectQueryParameters(computation) {
+    var parameters = {};
+    document.querySelectorAll('#query-parameter-fields [data-param-name]').forEach(function (input) {
+      var name = input.getAttribute('data-param-name');
+      var type = input.getAttribute('data-param-type');
+      var value = input.value;
+      if (value === '' || (type === 'string' && !value.trim())) return;
+      if (type === 'boolean' || type === 'bool') {
+        parameters[name] = value === 'true';
+      } else if (type === 'integer' || type === 'int' || type === 'number' || type === 'float') {
+        parameters[name] = Number(value);
+      } else if (type === 'datetime') {
+        parameters[name] = new Date(value).toISOString();
+      } else {
+        parameters[name] = value;
+      }
+    });
+    if (!computation || !computation.id) throw new Error('No computation is selected.');
+    return parameters;
+  }
+
+  function resetQueryResults() {
+    document.getElementById('query-result-summary').textContent = 'Run the computation to see its results.';
+    document.getElementById('query-result-count').textContent = '';
+    document.getElementById('query-result-message').textContent = 'No results yet.';
+    document.getElementById('query-result-message').classList.remove('error');
+    document.getElementById('query-result-message').hidden = false;
+    document.getElementById('query-result-table-wrap').hidden = true;
+    document.getElementById('query-result-table').textContent = '';
+    document.getElementById('query-receipt').hidden = true;
+    document.getElementById('query-receipt').textContent = '';
+  }
+
+  function renderQueryResults(result) {
+    var receipt = result && result.receipt;
+    var payload = receipt && receipt.result;
+    if (!payload || !Array.isArray(payload.columns) || !Array.isArray(payload.rows)) {
+      throw new Error('The computation returned an invalid result payload.');
+    }
+    var table = document.getElementById('query-result-table');
+    table.textContent = '';
+    var head = document.createElement('thead');
+    var headerRow = document.createElement('tr');
+    payload.columns.forEach(function (column) {
+      var th = document.createElement('th');
+      th.textContent = column;
+      headerRow.appendChild(th);
+    });
+    head.appendChild(headerRow);
+    table.appendChild(head);
+
+    var body = document.createElement('tbody');
+    payload.rows.slice(0, 100).forEach(function (row) {
+      var tr = document.createElement('tr');
+      payload.columns.forEach(function (_, index) {
+        var td = document.createElement('td');
+        var value = Array.isArray(row) ? row[index] : null;
+        td.textContent = value == null ? '' : (typeof value === 'object' ? JSON.stringify(value) : String(value));
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+
+    var totalRows = payload.rows.length;
+    document.getElementById('query-result-summary').textContent =
+      totalRows > 100 ? 'Showing the first 100 of ' + totalRows + ' rows.' : 'Computation completed.';
+    document.getElementById('query-result-count').textContent = totalRows + (totalRows === 1 ? ' row' : ' rows');
+    document.getElementById('query-result-message').hidden = totalRows > 0;
+    document.getElementById('query-result-message').textContent = totalRows === 0 ? 'The computation returned no rows.' : '';
+    document.getElementById('query-result-table-wrap').hidden = totalRows === 0;
+    var receiptEl = document.getElementById('query-receipt');
+    receiptEl.textContent = [
+      receipt.execution_id ? 'Execution: ' + receipt.execution_id : '',
+      receipt.query_hash ? 'Query hash: ' + receipt.query_hash : '',
+    ].filter(Boolean).join(' · ');
+    receiptEl.hidden = !receiptEl.textContent;
+  }
+
+  function runSelectedComputation() {
+    var computation = state.selectedComputation;
+    if (!computation) return;
+    var button = document.getElementById('query-run-button');
+    var message = document.getElementById('query-result-message');
+    var parameters;
+    updateQueryRunButton();
+    if (button.disabled) return;
+    try {
+      parameters = collectQueryParameters(computation);
+    } catch (err) {
+      document.getElementById('query-validation-message').textContent = err.message;
+      return;
+    }
+
+    var requestSequence = ++state.computationRunSequence;
+    state.computationRunning = true;
+    button.disabled = true;
+    message.hidden = false;
+    message.classList.remove('error');
+    message.textContent = 'Running computation...';
+    document.getElementById('query-result-table-wrap').hidden = true;
+    document.getElementById('query-receipt').hidden = true;
+    setPending(true, 'Running query...');
+    bridge.callTool('run_attested_computation', {
+      name: computation.id,
+      parameters: parameters,
+    })
+      .then(function (result) {
+        if (requestSequence !== state.computationRunSequence) return;
+        if (isResultError(result)) throw new Error(extractText(result) || 'Computation failed.');
+        var output = extractStructured(result);
+        renderQueryResults(output);
+      })
+      .catch(function (err) {
+        if (requestSequence !== state.computationRunSequence) return;
+        message.hidden = false;
+        message.classList.add('error');
+        message.textContent = err.message || 'Computation failed.';
+        document.getElementById('query-result-summary').textContent = 'Execution failed.';
+      })
+      .then(function () {
+        setPending(false);
+        if (requestSequence === state.computationRunSequence) {
+          state.computationRunning = false;
+          updateQueryRunButton();
+        }
+      });
   }
 
   function formatResourceRefHTML(ref) {
@@ -871,6 +1200,18 @@
   }
 
   function bindUIEvents() {
+    document.getElementById('nav-explore').addEventListener('click', function () {
+      setMainView('explore');
+    });
+    document.getElementById('nav-query').addEventListener('click', function () {
+      setMainView('query');
+    });
+    document.getElementById('query-search').addEventListener('input', renderAttestedComputationList);
+    document.getElementById('query-parameter-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      runSelectedComputation();
+    });
+
     document.getElementById('refresh-btn').addEventListener('click', function () {
       state.conceptCache = {};
       state.searchMatchIds = null;

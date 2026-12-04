@@ -21,6 +21,14 @@ type RunAttestedComputationArgs struct {
 	Parameters map[string]any `json:"parameters,omitempty" jsonschema:"values for declared parameters; required parameters must be supplied"`
 }
 
+type ListAttestedComputationsArgs struct {
+	Name string `json:"name,omitempty" jsonschema:"optional case-insensitive substring filter over computation ID, name, or title"`
+}
+
+type ListAttestedComputationsResult struct {
+	Computations []embeddedDocs.GraphAttestedComputation `json:"computations"`
+}
+
 type RunAttestedComputationResult struct {
 	ID          string                      `json:"id"`
 	Name        string                      `json:"name"`
@@ -42,6 +50,36 @@ type ComputationExecutionReceipt struct {
 type ComputationResultPayload struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
+}
+
+func (s *Server) handleListAttestedComputations(
+	ctx context.Context,
+	req *sdk.CallToolRequest,
+	args ListAttestedComputationsArgs,
+) (*sdk.CallToolResult, ListAttestedComputationsResult, error) {
+	computations, err := embeddedDocs.GraphAttestedComputations()
+	if err != nil {
+		return nil, ListAttestedComputationsResult{}, fmt.Errorf("load embedded computations: %w", err)
+	}
+
+	filter := strings.TrimSpace(args.Name)
+	if filter != "" {
+		needle := strings.ToLower(filter)
+		filtered := make([]embeddedDocs.GraphAttestedComputation, 0, len(computations))
+		for _, computation := range computations {
+			searchable := strings.ToLower(strings.Join([]string{
+				computation.ID,
+				computation.Name,
+				computation.Title,
+			}, " "))
+			if strings.Contains(searchable, needle) {
+				filtered = append(filtered, computation)
+			}
+		}
+		computations = filtered
+	}
+
+	return nil, ListAttestedComputationsResult{Computations: computations}, nil
 }
 
 func (s *Server) handleRunAttestedComputation(

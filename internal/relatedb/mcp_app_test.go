@@ -110,12 +110,17 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 	runComputationToolFound := false
+	listComputationsToolFound := false
 	for _, tool := range tools.Tools {
 		if tool.Name == "run_attested_computation" {
 			runComputationToolFound = true
 		}
+		if tool.Name == "list_attested_computations" {
+			listComputationsToolFound = true
+		}
 		wantTrigger := tool.Name == "list_concepts" || tool.Name == "search_concepts"
-		wantAppVisible := wantTrigger || tool.Name == "get_concept" || tool.Name == "run_attested_computation"
+		wantAppVisible := wantTrigger || tool.Name == "get_concept" ||
+			tool.Name == "run_attested_computation" || tool.Name == "list_attested_computations"
 		uiMeta, hasUI := tool.Meta["ui"].(map[string]any)
 		if hasUI != wantAppVisible {
 			t.Errorf("tool %q has MCP App metadata = %t, want %t", tool.Name, hasUI, wantAppVisible)
@@ -143,18 +148,21 @@ func TestMCPAppGraphResourceAndToolTriggers(t *testing.T) {
 				t.Errorf("tool %q UI visibility is %v, want [model app]", tool.Name, uiMeta["visibility"])
 			}
 		}
-		if tool.Name == "run_attested_computation" {
+		if tool.Name == "run_attested_computation" || tool.Name == "list_attested_computations" {
 			visibility, ok := uiMeta["visibility"].([]any)
 			if !ok || len(visibility) != 1 || visibility[0] != "app" {
-				t.Errorf("run_attested_computation visibility is %v, want [app]", uiMeta["visibility"])
+				t.Errorf("tool %q visibility is %v, want [app]", tool.Name, uiMeta["visibility"])
 			}
 			if _, triggersUI := uiMeta["resourceUri"]; triggersUI {
-				t.Error("run_attested_computation unexpectedly opens the MCP App")
+				t.Errorf("tool %q unexpectedly opens the MCP App", tool.Name)
 			}
 		}
 	}
 	if !runComputationToolFound {
 		t.Fatal("run_attested_computation tool is not registered")
+	}
+	if !listComputationsToolFound {
+		t.Fatal("list_attested_computations tool is not registered")
 	}
 
 	graphResult, err := clientSession.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: graphResourceURI})

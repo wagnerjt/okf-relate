@@ -233,6 +233,13 @@ func (s *Server) registerCapabilities() {
 	}, s.handleAskKnowledgeBase)
 
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
+		Name:        "list_attested_computations",
+		Description: "List embedded Attested Computation payloads, optionally filtered by a case-insensitive name, ID, or title substring. Available only to the MCP App.",
+		Annotations: commonToolAnnotation,
+		Meta:        mcpAppOnlyToolMeta(),
+	}, s.handleListAttestedComputations)
+
+	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "run_attested_computation",
 		Description: "Run an embedded Attested Computation by exact ID or title. Supply every required declared parameter; bundleId is bound to the loaded bundle. Accepts no caller-provided Cypher and is available only to the MCP App.",
 		Annotations: commonToolAnnotation,

@@ -100,3 +100,19 @@ func TestRunAttestedComputationRejectsUnknownNames(t *testing.T) {
 		t.Fatalf("unknown computation name returned %v", err)
 	}
 }
+
+func TestListAttestedComputationsFiltersByName(t *testing.T) {
+	_, result, err := (&Server{}).handleListAttestedComputations(
+		context.Background(),
+		nil,
+		ListAttestedComputationsArgs{Name: "filter-by-tag"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Computations) != 1 ||
+		result.Computations[0].Name != "filter-by-tag" ||
+		!strings.Contains(result.Computations[0].Query, "$tag") {
+		t.Fatalf("unexpected filtered computations: %#v", result.Computations)
+	}
+}

@@ -18,7 +18,7 @@ verified:
 The `okf-relate mcp` command parses an OKF bundle, imports it into an
 in-memory RelateDB graph, and exposes the graph through the Model Context
 Protocol (MCP) over Streamable HTTP. The MCP server does not read an exported
-`.rl` file; it builds its own temporary graph from the bundle directory.
+`.rl` file at this time; it builds its own temporary graph from the bundle directory.
 
 Run it from the repository root after `make deps` has installed the Relate FFI library and Go dependencies:
 
@@ -28,7 +28,7 @@ go run mcp \
   --port 8080
 ```
 
-The default port is `8080`. Keep the process running while the MCP client is connected. An HTTP client can use `http://127.0.0.1:8080/mcp`. In VS Code's editor-managed MCP configuration, the server entry has this shape:
+Keep the process running while the MCP client is connected over streamable http. A MCP client can use `http://127.0.0.1:8080/mcp` to connect or with your harness, for example in VS Code's editor-managed MCP configuration, the server entry has this shape:
 
 ```json
 {
@@ -41,19 +41,11 @@ The default port is `8080`. Keep the process running while the MCP client is con
 }
 ```
 
-VS Code's native Copilot configuration uses a separate `mcpServers` format; use the format appropriate for the selected Copilot harness.
+You can then begin chatting with your agent about the content within your Knowledge bundle. All OKF bundles are now a fully functioning knowledge base over markdown. You can refer to the resources and tools exposed in [MCP resources](#mcp-resources) to allow searching and content finding easier.
 
-To serve another included corpus, replace `docs` with
+_Extra:_ To serve another included corpus, replace `--bundle docs` with
 `testdata/bundles/sample` or `testdata/bundles/relatedb-okf-docs`. The latter
-is a software-factory example pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0);
-see the [usage guide](how.md) for bundle details.
-
-`GET /health` returns `200 OK` while the HTTP server is running. `GET /ready`
-returns `503 Service Unavailable` when no graph is loaded and `200 OK` after
-the bundle has been parsed and imported. Initial loading currently completes
-before the HTTP listener starts, so probes during startup receive a connection
-error until the listener is available. The server logs the initial
-parse-and-load duration to stderr before it starts listening.
+is a software-factory example pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0); see the [usage guide](how.md) for bundle details. The MCP server also exposes the `GET /health` returns `200 OK` while the HTTP server is running and `GET /ready` returns `503 Service Unavailable` when no graph is loaded and `200 OK` after the bundle has been parsed and imported. Initial loading currently completes before the HTTP listener starts, so probes during startup receive a connection error until the listener is available. The server logs the initial parse-and-load duration to stderr before it starts listening.
 
 ## Graph construction and lifecycle
 
@@ -76,6 +68,37 @@ The file watcher monitors Markdown files below the bundle directory. On a
 create, write, or remove event it reparses the bundle and builds a replacement
 in-memory graph. The server swaps to the replacement under a lock and closes
 the old database after active requests finish.
+
+### Data flow
+
+```mermaid
+flowchart LR
+    bundle["OKF bundle directory"] --> parser["Parser"]
+    parser --> db["In-memory RelateDB"]
+
+    db -.->|relationship| contains["CONTAINS"]
+    db -.->|relationship| links["LINKS_TO"]
+    db -.->|full-text index| search["concept_search"]
+
+    subgraph mcp["MCP server"]
+        resources["MCP resources"]
+        tools["MCP tools"]
+        cypher["Cypher queries"]
+        traversal["Context traversal"]
+        app["MCP App explorer"]
+
+        tools -.->|executes| cypher
+        tools --> traversal
+        resources --> app
+        tools --> app
+    end
+
+    db --> resources
+    db --> tools
+```
+
+For a persistent `.rl` graph that can be used separately from the MCP
+process, use the [export CLI capability](export.md). See the [usage guide](how.md) for the distinction between serving a bundle and exporting it.
 
 ## MCP resources
 
@@ -106,21 +129,26 @@ status, trust tier, and replacement ID where present.
 the embedded computation catalog and executes only its predefined read query;
 it never accepts Cypher text from the caller.
 
-| Tool                 | Inputs                                            | Behavior                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_concepts`      | `exclude_deprecated`                              | Lists contained concepts in ID order; optionally omits deprecated concepts.                                                                                                                           |
-| `search_concepts`    | `query`, `type`, `tag`, `exclude_deprecated`      | Fetches the bundle's concepts, then applies case-insensitive type/tag filters and an all-query-token substring match over ID, title, description, body, and tags.                                     |
-| `get_concept`        | `id`                                              | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations.                                                                                                    |
-| `assemble_context`   | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context.                                                             |
-| `ask_knowledge_base` | `query`, optional `seed_concept`, `depth`         | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer. |
-| `run_attested_computation` | `name`, optional `parameters`               | MCP-App-only. Matches an embedded computation by exact ID or title, validates declared parameter names/types and required values, binds `bundleId` to the loaded bundle, preflights with `EXPLAIN`, and returns query, parameters, rows, and a receipt. |
+| Tool                         | Inputs                                            | Behavior                                                                                                                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_concepts`              | `exclude_deprecated`                              | Lists contained concepts in ID order; optionally omits deprecated concepts.                                                                                                                                                                             |
+| `search_concepts`            | `query`, `type`, `tag`, `exclude_deprecated`      | Fetches the bundle's concepts, then applies case-insensitive type/tag filters and an all-query-token substring match over ID, title, description, body, and tags.                                                                                       |
+| `get_concept`                | `id`                                              | Returns the concept's frontmatter and body, plus stored trust tier, resolved query, and citations.                                                                                                                                                      |
+| `assemble_context`           | `id`, `depth`, `direction`, `max_chars`, `format` | Queries concepts and links, builds an assembly graph, then traverses it from the requested ID to produce bounded XML or Markdown context.                                                                                                               |
+| `ask_knowledge_base`         | `query`, optional `seed_concept`, `depth`         | Uses Relate full-text search to rank up to ten matching IDs, selects the top match unless a seed is supplied, and returns those IDs with graph-assembled context. It does not generate an LLM answer.                                                   |
+| `list_attested_computations` | optional `name`                                   | MCP-App-only. Returns the embedded computation payloads (including declared parameters and fixed Cypher), optionally filtered by ID, filename, or title.                                                                                                |
+| `run_attested_computation`   | `name`, optional `parameters`                     | MCP-App-only. Matches an embedded computation by exact ID or title, validates declared parameter names/types and required values, binds `bundleId` to the loaded bundle, preflights with `EXPLAIN`, and returns query, parameters, rows, and a receipt. |
 
-## MCP App graph explorer
+## MCP App Graph Explorer
 
 The server advertises the `io.modelcontextprotocol/ui` extension. Only
 `list_concepts` and `search_concepts` link to `ui://okf/explorer`, so those
 tools can open the app without opening another app for every `get_concept`,
 `assemble_context`, or `ask_knowledge_base` call.
+
+### Graph View
+
+![mcp-app](./assets/mcp-app.png)
 
 The explorer loads `okf://graph.json` for the full graph and facets, then uses
 the existing `get_concept` tool and `okf://concept/{+id}` resource for concept
@@ -130,18 +158,31 @@ reconstruct graph links from the source bundle. Search/list tool results are
 also consumed by the app to focus or filter the explorer. `get_concept` is
 available to the app but has no UI resource link, so its calls do not trigger
 another app render.
+
+### Filter view
+
+![mcp-app](./assets/filter-view.png)
+
 The app-only `run_attested_computation` tool can execute a selected embedded
-computation from this explorer; `bundleId` is supplied by the server, while
+computation (cypher queries) for the okf bundle from this explorer; In this case, it uses the defined computations in the bundle given the `bundleId` is supplied by the server, while
 the computation's other required parameters must be provided by the caller.
 
-The embedded explorer UI is adapted from [OKF-Go's MCP Apps implementation](https://github.com/abcubed3/okf/commit/491944d6faced22c6f2954a83a1d15c330b4f7da)
-and distributed under Apache-2.0, matching the upstream license.
+### Attested Computation Definition
+
+![mcp-app](./assets/attested-computation-definition.png)
+
+Viewing General Attested Computation definitions are supported for your own bundle usage.
+
+### Live Schema
+
+![mcp-app](./assets/live-schema.png)
 
 The explorer's Help dialog separates the live, Neo4j-style schema summary,
 canonical graph specification, and embedded computation references into
 distinct sections. The live summary reflects the currently implemented graph
-model; the specification also documents planned node and relationship types
-that the importer does not yet create.
+model as well as the number of concepts and relationships that can be easily found.
+
+### MCP App Tools in Cypher
 
 `list_concepts`, `search_concepts`, and `get_concept` query the
 `(:Bundle)-[:CONTAINS]->(:Concept)` model. The main list query is:
@@ -183,19 +224,6 @@ concept IDs. Unless `seed_concept` is given, the highest-ranked match starts
 the graph traversal. The matched-ID list and assembled context share a
 16,000-character budget.
 
-## Data flow
+### Acknowledgement
 
-```text
-OKF bundle directory
-        |
-        v
-parser -> in-memory RelateDB -> MCP resources and tools
-             |                          |
-             +-- CONTAINS                +-- Cypher queries
-             +-- LINKS_TO                +-- context traversal
-             +-- concept_search          +-- MCP App explorer
-```
-
-For a persistent `.rl` graph that can be used separately from the MCP
-process, use the [export CLI capability](export.md). See the [usage guide](how.md)
-for the distinction between serving a bundle and exporting it.
+The embedded explorer UI is adapted from [OKF-Go's MCP Apps implementation](https://github.com/abcubed3/okf/commit/491944d6faced22c6f2954a83a1d15c330b4f7da) and distributed under Apache-2.0, matching the upstream license. Additional [acknowledgements here](/okf-go.md).
