@@ -13,8 +13,7 @@
 
 ![mcp-app](docs/assets/mcp-app.png)
 
-**okf-relate** is a cli command that turns an [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/) knowledge bundle into a
-RelateDB graph that agents and developers can explore through MCP or package as a single `.rl` database file. It comes packaged as a docker container and serving a MCP App.
+**okf-relate** is a cli command that turns an [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/) knowledge bundle into an in-memory RelateDB graph that agents and developers can explore through MCP or package as a single `.rl` database file. It comes packaged as a docker container and can serve your knowledge or explore as a MCP App.
 
 It does not generate an answer or call an LLM itself. MCP clients use the
 graph-backed resources and tools to retrieve bundle concepts, follow links,
@@ -51,8 +50,8 @@ Refer to the [additional use cases](docs/relate.md#the-problem-and-this-projects
 
 | Workflow    | Use it when                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **MCP**     | An agent needs live access to concepts and graph-assembled context. MCP builds a temporary in-memory graph and is not backed by an exported `.rl` file. |
 | **Export**  | Another RelateDB process or client needs a durable `.rl` graph.                                                                                         |
+| **MCP**     | An agent needs live access to concepts and graph-assembled context. MCP builds a temporary in-memory graph and is not backed by an exported `.rl` file. |
 | **MCP App** | A user wants to explore concepts, links, facets, and attested computations visually.                                                                    |
 
 ## Experiment
