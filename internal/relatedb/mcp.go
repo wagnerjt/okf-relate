@@ -55,9 +55,9 @@ func NewMCPServer(bundlePath string) (*Server, error) {
 	}
 
 	caps := &sdk.ServerCapabilities{}
-	// caps.AddExtension(uiExtensionID, map[string]any{
-	// 	"mimeTypes": []string{uiMIMEType},
-	// })
+	caps.AddExtension(mcpAppExtensionID, map[string]any{
+		"mimeTypes": []string{mcpAppMIMEType},
+	})
 
 	sdkServer := sdk.NewServer(
 		&sdk.Implementation{
@@ -189,8 +189,7 @@ func (s *Server) registerCapabilities() {
 		}, nil
 	})
 
-	// 2b. UI App Resources and Graph JSON
-	// s.registerUIResources()
+	s.registerMCPAppResources()
 
 	// 4. Tools
 	commonToolAnnotation := &sdk.ToolAnnotations{
@@ -200,44 +199,52 @@ func (s *Server) registerCapabilities() {
 		ReadOnlyHint:    true,
 	}
 
-	// modelAndApp := []string{"model", "app"}
-
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "list_concepts",
 		Description: "List all concepts in the OKF bundle with their types and descriptions.",
 		Annotations: commonToolAnnotation,
-		// Meta:        uiToolMetaWithEntrypoints(uiExplorerURI, modelAndApp, "OKF Explorer"),
+		Meta:        mcpAppToolMeta(),
 	}, s.handleListConcepts)
 
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "search_concepts",
 		Description: "Search concepts in the OKF bundle by query (matching ID, title, description, or tags) or filter by type or tag.",
 		Annotations: commonToolAnnotation,
-		// Meta:        uiToolMeta(uiExplorerURI, modelAndApp),
+		Meta:        mcpAppToolMeta(),
 	}, s.handleSearchConcepts)
 
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "get_concept",
 		Description: "Retrieve a specific OKF concept document by its unique ID (e.g. tables/users).",
 		Annotations: commonToolAnnotation,
-		// Meta:        uiToolMeta(uiExplorerURI, modelAndApp),
+		Meta:        mcpAppVisibleToolMeta(),
 	}, s.handleGetConcept)
 
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "assemble_context",
 		Description: "Build a pruned, cohesive context subset of the concept graph starting from a concept ID, traversing related links.",
 		Annotations: commonToolAnnotation,
-		// Meta:        uiToolMeta(uiAssemblerURI, modelAndApp),
 	}, s.handleAssembleContext)
 
 	sdk.AddTool(s.sdkServer, &sdk.Tool{
 		Name:        "ask_knowledge_base",
 		Description: "Find matching concepts with Relate full-text search and return their graph context without generating an answer.",
 		Annotations: commonToolAnnotation,
-		// Meta:        uiToolMeta(uiQAURI, modelAndApp),
 	}, s.handleAskKnowledgeBase)
 
-	// s.registerAppOnlyTools(commonToolAnnotation)
+	sdk.AddTool(s.sdkServer, &sdk.Tool{
+		Name:        "list_attested_computations",
+		Description: "List embedded Attested Computation payloads, optionally filtered by a case-insensitive name, ID, or title substring. Available only to the MCP App.",
+		Annotations: commonToolAnnotation,
+		Meta:        mcpAppOnlyToolMeta(),
+	}, s.handleListAttestedComputations)
+
+	sdk.AddTool(s.sdkServer, &sdk.Tool{
+		Name:        "run_attested_computation",
+		Description: "Run an embedded Attested Computation by exact ID or title. Supply every required declared parameter; bundleId is bound to the loaded bundle. Accepts no caller-provided Cypher and is available only to the MCP App.",
+		Annotations: commonToolAnnotation,
+		Meta:        mcpAppOnlyToolMeta(),
+	}, s.handleRunAttestedComputation)
 }
 
 func isAllowedLocalOrigin(origin string) bool {

@@ -70,6 +70,53 @@ func TestConceptLinksResolvesOnlyInBundleConcepts(t *testing.T) {
 	}
 }
 
+func TestConceptLinksResolvesAttestedComputationReferences(t *testing.T) {
+	source := &okfbundle.Concept{
+		ID:   "computations/filter-by-status",
+		Path: "computations/filter-by-status.md",
+		Frontmatter: okfbundle.Frontmatter{
+			Computation: "/computations/graph/filter-by-status-query.md",
+			Executor:    &okfbundle.Executor{Resource: "/references/executors/relate-cypher.md"},
+			Attester:    &okfbundle.Attester{Resource: "/references/attesters/relate-query-receipt.md"},
+			Sources: []okfbundle.Source{
+				{ID: "graph-spec", Resource: "/references/specs/graph-model.md"},
+				{ID: "external", Resource: "https://example.com/spec"},
+			},
+		},
+	}
+	concepts := map[string]*okfbundle.Concept{
+		source.ID: source,
+		"computations/graph/filter-by-status-query": {
+			ID: "computations/graph/filter-by-status-query", Path: "computations/graph/filter-by-status-query.md",
+		},
+		"references/executors/relate-cypher": {
+			ID: "references/executors/relate-cypher", Path: "references/executors/relate-cypher.md",
+		},
+		"references/attesters/relate-query-receipt": {
+			ID: "references/attesters/relate-query-receipt", Path: "references/attesters/relate-query-receipt.md",
+		},
+		"references/specs/graph-model": {
+			ID: "references/specs/graph-model", Path: "references/specs/graph-model.md",
+		},
+	}
+
+	links := conceptLinks(source, concepts)
+	if len(links) != 4 {
+		t.Fatalf("got %d attested-computation links, want 4: %#v", len(links), links)
+	}
+	want := []string{
+		"computations/graph/filter-by-status-query",
+		"references/executors/relate-cypher",
+		"references/attesters/relate-query-receipt",
+		"references/specs/graph-model",
+	}
+	for i, link := range links {
+		if link.targetID != want[i] {
+			t.Errorf("link %d targets %q, want %q", i, link.targetID, want[i])
+		}
+	}
+}
+
 func TestCreateBundleGraphUpsertsParsedSample(t *testing.T) {
 	bundle, err := parser.ParseBundle(context.Background(), bundlePath)
 	if err != nil {

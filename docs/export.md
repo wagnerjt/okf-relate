@@ -33,8 +33,9 @@ Relate Go client, and upserts the bundle and concept nodes. It stores bundle
 metadata and concept properties, including frontmatter, body, citations,
 resolved query, and full-text search text. It creates `CONTAINS` relationships
 from the bundle to concepts and directed `LINKS_TO {fragment}` relationships
-for resolvable local Markdown links. A `concept_search` full-text index is
-created for graph search.
+for resolvable local Markdown links and attested-computation paths declared by
+`computation`, `executor.resource`, `attester.resource`, and `sources[].resource`.
+A `concept_search` full-text index is created for graph search.
 
 The exporter merges nodes by bundle/concept identity and updates their
 properties. It does not remove old relationships when source links are

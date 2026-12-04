@@ -545,30 +545,14 @@ func loadStoredAssemblyGraph(conn *relate.Connection, bundleID string) (*assembl
 		}
 	}
 
-	result, err := conn.QueryParams(`
-		MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(source:Concept)
-		OPTIONAL MATCH (source)-[:LINKS_TO]->(target:Concept)
-		RETURN source.conceptId, collect(DISTINCT target.conceptId)
-		ORDER BY source.conceptId
-	`, map[string]any{"bundleId": bundleID})
+	links, err := queryStoredGraphLinks(conn, bundleID)
 	if err != nil {
-		return nil, fmt.Errorf("query Relate graph links: %w", err)
+		return nil, err
 	}
-	for rowIndex, row := range result.Rows {
-		if len(row) != 2 {
-			return nil, fmt.Errorf("decode Relate link row %d: got %d columns, want 2", rowIndex, len(row))
-		}
-		sourceID, err := graphString(row[0], "source conceptId")
-		if err != nil {
-			return nil, fmt.Errorf("decode Relate link row %d: %w", rowIndex, err)
-		}
+	for sourceID, targetIDs := range links {
 		source, exists := graph.Nodes[sourceID]
 		if !exists {
 			return nil, fmt.Errorf("Relate link source %q is not in bundle %q", sourceID, bundleID)
-		}
-		targetIDs, err := graphStringList(row[1], "target conceptIds")
-		if err != nil {
-			return nil, fmt.Errorf("decode Relate link row %d: %w", rowIndex, err)
 		}
 		for _, targetID := range targetIDs {
 			target, exists := graph.Nodes[targetID]
@@ -584,6 +568,35 @@ func loadStoredAssemblyGraph(conn *relate.Connection, bundleID string) (*assembl
 		sort.Strings(node.InLinks)
 	}
 	return graph, nil
+}
+
+func queryStoredGraphLinks(conn *relate.Connection, bundleID string) (map[string][]string, error) {
+	result, err := conn.QueryParams(`
+		MATCH (b:Bundle {bundleId: $bundleId})-[:CONTAINS]->(source:Concept)
+		OPTIONAL MATCH (source)-[:LINKS_TO]->(target:Concept)
+		RETURN source.conceptId, collect(DISTINCT target.conceptId)
+		ORDER BY source.conceptId
+	`, map[string]any{"bundleId": bundleID})
+	if err != nil {
+		return nil, fmt.Errorf("query Relate graph links: %w", err)
+	}
+	links := make(map[string][]string, len(result.Rows))
+	for rowIndex, row := range result.Rows {
+		if len(row) != 2 {
+			return nil, fmt.Errorf("decode Relate link row %d: got %d columns, want 2", rowIndex, len(row))
+		}
+		sourceID, err := graphString(row[0], "source conceptId")
+		if err != nil {
+			return nil, fmt.Errorf("decode Relate link row %d: %w", rowIndex, err)
+		}
+		targetIDs, err := graphStringList(row[1], "target conceptIds")
+		if err != nil {
+			return nil, fmt.Errorf("decode Relate link row %d: %w", rowIndex, err)
+		}
+		sort.Strings(targetIDs)
+		links[sourceID] = targetIDs
+	}
+	return links, nil
 }
 
 func conceptProperties(bundleID, bundleRoot string, concept *okfbundle.Concept) (map[string]any, error) {
@@ -662,30 +675,57 @@ func conceptLinks(concept *okfbundle.Concept, concepts map[string]*okfbundle.Con
 		}
 		rawTarget := strings.TrimSpace(remaining[:end])
 		remaining = remaining[end+1:]
-		if strings.HasPrefix(rawTarget, "<") && strings.HasSuffix(rawTarget, ">") {
-			rawTarget = strings.TrimSuffix(strings.TrimPrefix(rawTarget, "<"), ">")
+		if link, ok := resolveConceptLink(rawTarget, concept.Path, concepts); ok {
+			links = append(links, link)
 		}
-		parsed, err := url.Parse(rawTarget)
-		if err != nil || parsed.Scheme != "" || parsed.Host != "" {
-			continue
-		}
+	}
 
-		targetPath := parsed.Path
-		if targetPath == "" {
-			targetPath = concept.Path
-		} else if strings.HasPrefix(targetPath, "/") {
-			targetPath = strings.TrimPrefix(targetPath, "/")
-		} else {
-			targetPath = path.Join(path.Dir(concept.Path), targetPath)
-		}
-		targetPath = path.Clean(targetPath)
-		if targetPath == ".." || strings.HasPrefix(targetPath, "../") {
-			continue
-		}
-		targetID := strings.TrimSuffix(targetPath, ".md")
-		if _, ok := concepts[targetID]; ok {
-			links = append(links, conceptLink{targetID: targetID, fragment: parsed.Fragment})
+	references := []string{concept.Frontmatter.Computation}
+	if executor := concept.Frontmatter.Executor; executor != nil {
+		references = append(references, executor.Resource)
+	}
+	if attester := concept.Frontmatter.Attester; attester != nil {
+		references = append(references, attester.Resource)
+	}
+	for _, source := range concept.Frontmatter.Sources {
+		references = append(references, source.Resource)
+	}
+	for _, reference := range references {
+		if link, ok := resolveConceptLink(reference, concept.Path, concepts); ok {
+			links = append(links, link)
 		}
 	}
 	return links
+}
+
+func resolveConceptLink(rawTarget, sourcePath string, concepts map[string]*okfbundle.Concept) (conceptLink, bool) {
+	rawTarget = strings.TrimSpace(rawTarget)
+	if rawTarget == "" {
+		return conceptLink{}, false
+	}
+	if strings.HasPrefix(rawTarget, "<") && strings.HasSuffix(rawTarget, ">") {
+		rawTarget = strings.TrimSuffix(strings.TrimPrefix(rawTarget, "<"), ">")
+	}
+	parsed, err := url.Parse(rawTarget)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" {
+		return conceptLink{}, false
+	}
+
+	targetPath := parsed.Path
+	if targetPath == "" {
+		targetPath = sourcePath
+	} else if strings.HasPrefix(targetPath, "/") {
+		targetPath = strings.TrimPrefix(targetPath, "/")
+	} else {
+		targetPath = path.Join(path.Dir(sourcePath), targetPath)
+	}
+	targetPath = path.Clean(targetPath)
+	if targetPath == ".." || strings.HasPrefix(targetPath, "../") {
+		return conceptLink{}, false
+	}
+	targetID := strings.TrimSuffix(targetPath, ".md")
+	if _, ok := concepts[targetID]; !ok {
+		return conceptLink{}, false
+	}
+	return conceptLink{targetID: targetID, fragment: parsed.Fragment}, true
 }

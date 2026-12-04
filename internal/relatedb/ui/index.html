@@ -1,0 +1,294 @@
+<!-- Copyright 2026 abcubed3. Adapted from github.com/abcubed3/okf MCP Apps (Apache-2.0); modified for OKF-Relate. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OKF-Relate Knowledge Explorer</title>
+  <style>{{APP_CSS}}</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-brand">
+    <span class="logo-badge">OKF</span>
+    <strong class="bundle-name" id="bundle-name">OKF Bundle</strong>
+    <span class="version-pill" id="bundle-version" hidden></span>
+  </div>
+
+  <nav class="main-view-nav" role="tablist" aria-label="Application views">
+    <button type="button" class="main-view-tab active" id="nav-explore" role="tab" aria-selected="true" aria-controls="view-explorer">Explore</button>
+    <button type="button" class="main-view-tab" id="nav-query" role="tab" aria-selected="false" aria-controls="view-query">Filter</button>
+  </nav>
+
+  <div class="header-actions">
+    <span class="pending-badge" id="pending-badge" hidden>Loading...</span>
+    <button type="button" class="ctrl-btn help-btn" id="help-btn" aria-haspopup="dialog">Help</button>
+    <div class="header-utility-group">
+      <button type="button" class="icon-btn" id="theme-btn" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <svg id="sun-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden>
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41-1.41M19.07 4.93l-1.41-1.41"/>
+        </svg>
+        <svg id="moon-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+      </button>
+      <span class="header-divider" aria-hidden="true">|</span>
+      <button type="button" class="ctrl-btn" id="refresh-btn" title="Reload bundle graph from server">Refresh</button>
+    </div>
+  </div>
+</header>
+
+<div class="toast-banner" id="toast-banner" hidden></div>
+
+<dialog class="help-dialog" id="help-dialog" aria-labelledby="help-title">
+  <div class="help-header">
+    <div>
+      <h2 id="help-title">Graph Help</h2>
+      <p>Inspect the live schema, graph specification, and attested computations.</p>
+    </div>
+    <button type="button" class="ctrl-btn" id="help-close">Close</button>
+  </div>
+  <div class="help-tabs" role="tablist" aria-label="Graph help pages">
+    <button type="button" class="help-tab active" id="help-tab-live" role="tab" aria-selected="true" aria-controls="help-live-pane">Live schema</button>
+    <button type="button" class="help-tab" id="help-tab-spec" role="tab" aria-selected="false" aria-controls="help-spec-pane">Graph spec</button>
+    <button type="button" class="help-tab" id="help-tab-computations" role="tab" aria-selected="false" aria-controls="help-computations-pane">Computations</button>
+  </div>
+  <section id="help-live-pane" role="tabpanel" aria-labelledby="help-tab-live">
+    <p class="help-note">Generated from the currently loaded RelateDB graph, in a Neo4j-style schema visualization shape.</p>
+    <div id="help-live-content" class="help-live-content">Loading live schema...</div>
+  </section>
+  <section id="help-spec-pane" role="tabpanel" aria-labelledby="help-tab-spec" hidden>
+    <div id="help-spec-content" class="markdown-body">Loading graph specification...</div>
+  </section>
+  <section id="help-computations-pane" role="tabpanel" aria-labelledby="help-tab-computations" hidden>
+    <div id="help-computations-content" class="markdown-body">Loading computations...</div>
+  </section>
+</dialog>
+
+<main class="view-container">
+
+  <!-- ═══ View 1: Explorer ═══ -->
+  <section class="view-panel" id="view-explorer" role="tabpanel" aria-labelledby="nav-explore">
+    <aside class="explorer-sidebar">
+      <div class="sidebar-filters">
+        <div class="search-wrap">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+          </svg>
+          <input id="exp-search" type="search" placeholder="Search concepts..." autocomplete="off">
+        </div>
+        <div class="filter-grid">
+          <select id="exp-filter-type" aria-label="Filter by type">
+            <option value="">All types</option>
+          </select>
+          <select id="exp-filter-tag" aria-label="Filter by tag">
+            <option value="">All tags</option>
+          </select>
+          <select id="exp-filter-status" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="stable">Stable</option>
+            <option value="draft">Draft</option>
+            <option value="deprecated">Deprecated</option>
+          </select>
+          <select id="exp-filter-trust" aria-label="Filter by trust tier">
+            <option value="">All trust tiers</option>
+            <option value="human-reviewed">Human-reviewed</option>
+            <option value="machine-confirmed">Machine-confirmed</option>
+            <option value="unverified">Unverified</option>
+          </select>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="exp-exclude-deprecated">
+          <span>Hide deprecated</span>
+        </label>
+      </div>
+      <div class="sidebar-count" id="exp-count">0 concepts</div>
+      <nav class="nav-tree" id="exp-nav-tree"></nav>
+      <div class="sidebar-footer">
+        <button type="button" class="ctrl-btn full-width" id="exp-log-btn">Update Log</button>
+      </div>
+    </aside>
+
+    <div class="explorer-main">
+      <div class="graph-pane">
+        <div class="graph-toolbar">
+          <label class="ctrl-label" for="exp-layout-select">Layout</label>
+          <select class="ctrl-select" id="exp-layout-select">
+            <option value="cose">Force</option>
+            <option value="concentric">Concentric</option>
+            <option value="breadthfirst">Breadth-first</option>
+            <option value="circle">Circle</option>
+            <option value="grid">Grid</option>
+          </select>
+          <div class="toolbar-spacer"></div>
+          <button type="button" class="ctrl-btn" id="exp-zoom-in" title="Zoom in">+</button>
+          <button type="button" class="ctrl-btn" id="exp-zoom-out" title="Zoom out">-</button>
+          <button type="button" class="ctrl-btn" id="exp-fit-btn" title="Fit visible nodes">Fit</button>
+          <button type="button" class="ctrl-btn" id="exp-reset-btn" title="Reset selection &amp; filters">Reset</button>
+        </div>
+        <div class="graph-stage" id="graph-stage">
+          <svg id="graph-canvas" aria-label="Knowledge graph"></svg>
+          <div class="graph-tooltip" id="graph-tooltip" hidden></div>
+          <div class="graph-hint" id="graph-hint">Click a node or sidebar concept to inspect</div>
+        </div>
+      </div>
+
+      <section class="detail-pane" id="exp-detail">
+        <div class="empty-state" id="exp-detail-empty">
+          <p>Select a concept from the graph or sidebar to inspect metadata, trust signals, provenance, and links.</p>
+        </div>
+
+        <div class="log-overlay" id="exp-log-overlay" hidden>
+          <div class="log-header">
+            <h2>Bundle Update Log</h2>
+            <button type="button" class="ctrl-btn" id="exp-close-log">Close</button>
+          </div>
+          <div class="markdown-body" id="exp-log-body"></div>
+        </div>
+
+        <article class="detail-article" id="exp-detail-content" hidden>
+          <div class="detail-header">
+            <div class="detail-badges-top">
+              <span class="type-chip" id="detail-type"></span>
+              <span class="detail-id" id="detail-id"></span>
+            </div>
+            <h1 id="detail-title"></h1>
+            <div class="detail-actions">
+              <button type="button" class="ctrl-btn primary-btn" id="detail-pin-btn" data-cap="updateModelContext">Pin to Chat Context</button>
+              <button type="button" class="ctrl-btn" id="detail-ask-btn" data-cap="message">Ask AI</button>
+              <button type="button" class="ctrl-btn" id="detail-raw-btn">Raw Markdown</button>
+            </div>
+          </div>
+
+          <dl class="frontmatter-grid">
+            <dt>Description</dt><dd id="detail-description"></dd>
+            <dt>Resource</dt><dd id="detail-resource"></dd>
+            <dt>Tags</dt><dd id="detail-tags"></dd>
+          </dl>
+
+          <div class="trust-strip" id="detail-trust"></div>
+          <div id="detail-attestation"></div>
+
+          <div class="raw-drawer" id="detail-raw-drawer" hidden>
+            <div class="raw-drawer-header">
+              <span>Raw Document (<code id="detail-raw-uri"></code>)</span>
+              <button type="button" class="ctrl-btn" id="detail-raw-copy">Copy</button>
+            </div>
+            <pre><code id="detail-raw-code"></code></pre>
+          </div>
+
+          <hr class="section-divider">
+
+          <div class="markdown-body" id="detail-body"></div>
+
+          <section class="detail-subsec" id="detail-backlinks" hidden>
+            <h2>Cited by</h2>
+            <ul class="backlinks-list" id="backlinks-list"></ul>
+          </section>
+
+          <section class="detail-subsec" id="detail-provenance" hidden>
+            <h2>Sources &amp; Provenance</h2>
+            <div class="cards-stack" id="provenance-list"></div>
+          </section>
+
+          <section class="detail-subsec" id="detail-citations" hidden>
+            <h2>Citations</h2>
+            <div class="cards-stack" id="citations-list"></div>
+          </section>
+        </article>
+      </section>
+    </div>
+  </section>
+
+  <!-- ═══ View 2: Query ═══ -->
+  <section class="view-panel" id="view-query" role="tabpanel" aria-labelledby="nav-query" hidden>
+    <aside class="query-sidebar">
+      <div class="query-sidebar-header">
+        <h2>Attested Computations</h2>
+        <p>Choose an embedded, read-only query.</p>
+        <label class="search-wrap" for="query-search">
+          <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+          </svg>
+          <input id="query-search" type="search" placeholder="Filter by name..." autocomplete="off">
+        </label>
+      </div>
+      <div class="query-sidebar-count" id="query-count" aria-live="polite">Loading computations...</div>
+      <nav class="query-list" id="query-list" aria-label="Available computations"></nav>
+    </aside>
+
+    <div class="query-main">
+      <div class="query-empty" id="query-empty">
+        <div>
+          <h1>Run a graph query</h1>
+          <p>Choose a computation to review its parameters and execute its predefined read-only Cypher.</p>
+        </div>
+      </div>
+
+      <article class="query-detail" id="query-detail" hidden>
+        <header class="query-detail-header">
+          <div>
+            <div class="query-title-meta">
+              <span class="type-chip">Attested Computation</span>
+              <span class="status-chip" id="query-status"></span>
+            </div>
+            <h1 id="query-title"></h1>
+            <p id="query-description"></p>
+          </div>
+        </header>
+
+        <div class="query-layout">
+          <div class="query-config">
+            <details class="query-card query-cypher">
+              <summary>Predefined Cypher</summary>
+              <pre><code id="query-cypher"></code></pre>
+            </details>
+
+            <section class="query-card">
+              <div class="query-card-header">
+                <div>
+                  <h2>Parameters</h2>
+                  <p>Required values must be supplied before execution.</p>
+                </div>
+                <span class="query-runtime" id="query-runtime"></span>
+              </div>
+              <form id="query-parameter-form" novalidate>
+                <div class="query-parameter-fields" id="query-parameter-fields"></div>
+                <p class="query-bundle-note">The active bundle ID is supplied automatically.</p>
+                <div class="query-form-footer">
+                  <span class="query-validation-message" id="query-validation-message" aria-live="polite"></span>
+                  <button type="submit" class="ctrl-btn primary-btn" id="query-run-button" disabled>Run query</button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          <section class="query-results-panel" aria-labelledby="query-results-title" aria-live="polite">
+            <div class="query-results-header">
+              <div>
+                <h2 id="query-results-title">Results</h2>
+                <p id="query-result-summary">Run the computation to see its results.</p>
+              </div>
+              <span class="query-result-count" id="query-result-count"></span>
+            </div>
+            <div class="query-result-message" id="query-result-message">No results yet.</div>
+            <div class="query-result-table-wrap" id="query-result-table-wrap" hidden>
+              <table class="query-result-table" id="query-result-table"></table>
+            </div>
+            <div class="query-receipt" id="query-receipt" hidden></div>
+          </section>
+        </div>
+      </article>
+    </div>
+  </section>
+
+</main>
+
+<script>{{BRIDGE_JS}}</script>
+<script>{{MARKDOWN_JS}}</script>
+<script>{{GRAPH_JS}}</script>
+<script>{{APP_JS}}</script>
+</body>
+</html>
