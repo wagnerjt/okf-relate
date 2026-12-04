@@ -20,7 +20,7 @@ services:
       - "8080"
 
   export-docs:
-    image: ghcr.io/wagnerjt/okf-relate:main
+    image: ghcr.io/wagnerjt/okf-relate:latest
     build:
       context: .
       dockerfile: Containerfile
