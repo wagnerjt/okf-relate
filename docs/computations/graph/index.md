@@ -8,24 +8,24 @@ are implemented and tested.
 
 ## Bundle and concept filters
 
-- [List concepts in a bundle](/computations/graph/list-concepts-in-bundle.md)
-- [Filter concepts by type](/computations/graph/filter-by-type.md)
-- [Filter concepts by tag](/computations/graph/filter-by-tag.md)
-- [Filter concepts by status](/computations/graph/filter-by-status.md)
-- [Filter fresh concepts](/computations/graph/filter-fresh-concepts.md)
-- [Filter stale concepts](/computations/graph/filter-stale-concepts.md)
-- [Combine concept filters](/computations/graph/combine-concept-filters.md)
+- [List concepts in a bundle](./list-concepts-in-bundle.md)
+- [Filter concepts by type](./filter-by-type.md)
+- [Filter concepts by tag](./filter-by-tag.md)
+- [Filter concepts by status](./filter-by-status.md)
+- [Filter fresh concepts](./filter-fresh-concepts.md)
+- [Filter stale concepts](./filter-stale-concepts.md)
+- [Combine concept filters](./combine-concept-filters.md)
 
 ## Trust and relationships
 
-- [Find human-reviewed concepts](/computations/graph/human-reviewed-concepts.md)
-- [Find machine-confirmed concepts](/computations/graph/machine-confirmed-concepts.md)
-- [Find unverified concepts](/computations/graph/unverified-concepts.md)
-- [Find outbound links](/computations/graph/outbound-links.md)
-- [Find inbound links](/computations/graph/inbound-links.md)
-- [Inspect provenance](/computations/graph/inspect-provenance.md)
-- [Follow a replacement](/computations/graph/follow-replacement.md)
-- [Find Attested Computations](/computations/graph/find-attested-computations.md)
+- [Find human-reviewed concepts](./human-reviewed-concepts.md)
+- [Find machine-confirmed concepts](./machine-confirmed-concepts.md)
+- [Find unverified concepts](./unverified-concepts.md)
+- [Find outbound links](./outbound-links.md)
+- [Find inbound links](./inbound-links.md)
+- [Inspect provenance](./inspect-provenance.md)
+- [Follow a replacement](./follow-replacement.md)
+- [Find Attested Computations](./find-attested-computations.md)
 
 ## Shared execution and attestation
 
