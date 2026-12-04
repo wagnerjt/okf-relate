@@ -30,6 +30,7 @@ RUN go mod download
 # Copy the CLI sources.
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY docs/ ./docs/
 
 # The Go module's cgo directives add -lrelate_ffi; provide the staged library path.
 ENV CGO_LDFLAGS="-L/usr/local/lib"
