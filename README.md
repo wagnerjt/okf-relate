@@ -49,11 +49,11 @@ Refer to the [additional use cases](docs/relate.md#the-problem-and-this-projects
 - [Dev Playbook](docs/playbook/dev.md) - Playbooks for the development environment and setup.
 - [Hackathon and Relate context](docs/relate.md) - The project use case and the Relate product fit.
 
-| Workflow | Use it when |
-| --- | --- |
-| **MCP** | An agent needs live access to concepts and graph-assembled context. MCP builds a temporary in-memory graph and is not backed by an exported `.rl` file. |
-| **Export** | Another RelateDB process or client needs a durable `.rl` graph. |
-| **MCP App** | A user wants to explore concepts, links, facets, and attested computations visually. |
+| Workflow    | Use it when                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **MCP**     | An agent needs live access to concepts and graph-assembled context. MCP builds a temporary in-memory graph and is not backed by an exported `.rl` file. |
+| **Export**  | Another RelateDB process or client needs a durable `.rl` graph.                                                                                         |
+| **MCP App** | A user wants to explore concepts, links, facets, and attested computations visually.                                                                    |
 
 ## Experiment
 
@@ -139,11 +139,11 @@ Neo4j graph.
 
 The same commands work with these included bundles:
 
-| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use case                      |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple wiki-as-a-file         |
-| [`docs/`](docs/index.md)                                                             | This project's `okf-relate` documentation, guides, and references defined as an OKF bundle.                                                                                                                                                                                                                        | Product documentation         |
-| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software factory              |
+| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use Case                      | Graph Stats                 |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | --------------------------- |
+| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple Wiki-as-a-file         | 5 nodes, 11 relationships   |
+| [`docs/`](docs/index.md)                                                             | This project's `okf-relate` documentation, guides, and references defined as an OKF bundle.                                                                                                                                                                                                                        | Product Documentation Serving | 24 nodes, 84 relationships  |
+| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review/planning material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software Factory              | 868 nodes, 4k relationships |
 
 ### The docker compose commands
 

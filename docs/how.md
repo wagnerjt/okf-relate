@@ -35,20 +35,20 @@ development container, `make deps` installs the Relate FFI library and Go
 dependencies; `make run` supplies the linker paths for each command. Try
 another included bundle by changing the `--bundle` path:
 
-| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use Case                      |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple Wiki-as-a-file         |
-| [`docs/`](docs/index.md)                                                             | This project's OKF documentation bundle.                                                                                                                                                                                                                                                                           | Product Documentation Serving |
-| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review/planning material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software Factory              |
+| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use Case                      | Graph Stats                 |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | --------------------------- |
+| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple Wiki-as-a-file         | 5 nodes, 11 relationships   |
+| [`docs/`](docs/index.md)                                                             | This project's `okf-relate` documentation, guides, and references defined as an OKF bundle.                                                                                                                                                                                                                        | Product Documentation Serving | 24 nodes, 84 relationships  |
+| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review/planning material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software Factory              | 868 nodes, 4k relationships |
 
 ## Run the MCP server
 
 From the repository root, start the HTTP MCP server with the project docs:
 
 ```sh
-make run ARGS="mcp \
+go run mcp \
   --bundle docs \
-  --port 8080"
+  --port 8080
 ```
 
 The server defaults to port `8080`; the example endpoint is
@@ -66,10 +66,10 @@ To explore another corpus, replace `docs` with
 To create a RelateDB `.rl` file, run:
 
 ```sh
-make run ARGS="export relate \
+go run export relate \
   --bundle testdata/bundles/relatedb-okf-docs \
   --bundle-id relatedb-v1.5.0 \
-  --output graph/relatedb-v1.5.0.rl"
+  --output graph/relatedb-v1.5.0.rl
 ```
 
 Use a stable `--bundle-id` when updating the same bundle. The command creates
