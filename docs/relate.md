@@ -17,16 +17,90 @@ verified:
 
 The [Relate by Neo4j Hackathon](https://relate.devpost.com/) was the inspiration for this repository.
 
-## The problem and this project's approach
+## Inspiration
 
-OKF-Relate is a cli command that turns an [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/) knowledge bundle into a
-RelateDB graph that agents and developers can explore through MCP or persist
-as a `.rl` database file.
+Engineering knowledge is often spread across specifications, architecture
+decisions, design documents, and operational notes. Markdown makes those
+materials easy to author, but their concepts and links can be hard for people
+and AI agents to navigate consistently. By publishing all artifacts created by humans and agents into the Open Knowledge format, we can derive OKF-compatible tools like this to turn that knowledge into a connected graph. I was inspired by the Relate by Neo4j
+Hackathon to replace the runtime of the in-memory graph from OKF-go to leverage the RelateDB for extended cypher query use instead of programmatic functions.
 
-This project uses the Relate Go sdk and embedded graph engine to store and
-query this graph. The in-memory graph is exposed through MCP where agent tools are exposed to ask questions about the OKF bundle. Additionally, there is an export to create one `.rl` for the entire okf bundle.
+## What it does
 
-The MCP knowledge-base tools returns matching concepts via a dedicated schema and Cypher execution on the graph-assembled context.
+**OKF-Relate** imports an [Open Knowledge Format (OKF) bundle](https://github.com/open-knowledge-format/open-knowledge-format/) into RelateDB,
+representing concepts and their local links as graph nodes and relationships. This project uses the Relate Go sdk and embedded graph engine to store and
+query this graph.
+
+People and AI agents can find information and add context through the knowledge graph through various number of exposed MCP tools. People can leverage the MCP App for OKF-bundle inspection and analyzing their bundles. For example you can find all of the concepts that are related to another concept by some related depth traversal ignoring the concepts that have been deprecated. There are already pre-defined workflows that are ready to be executed live within the MCP app for easier exploration.
+
+Additionally, if you want to ship your OKF bundle as a single file, **OKF-Relate** ships with an export feature to package your entire graph as a durable `.rl` database file attached to a `bundleId` to be used with the rest of the `relate` cli ecosystem. 
+
+## How we built it
+
+We built a Go CLI on top of OKF-Go's bundle parser and Relate's Go client and
+embedded graph engine. The parser maps OKF-compliant bundles, by traversing the concepts, sources, and related links into a
+RelateDB graph that can be queried with Cypher. The CLI exposes the graph
+through MCP resources and tools, serves a browser-based graph explorer, and
+can export a persistent `.rl` file.
+
+```mermaid
+flowchart LR
+    bundle["OKF bundle directory"] --> parser["Parser"]
+    parser --> db["In-memory RelateDB"]
+
+    db -.->|relationship| contains["CONTAINS"]
+    db -.->|relationship| links["LINKS_TO"]
+    db -.->|full-text index| search["concept_search"]
+
+    subgraph mcp["MCP server"]
+        resources["MCP resources"]
+        tools["MCP tools"]
+        cypher["Cypher queries"]
+        traversal["Context traversal"]
+        app["MCP App explorer"]
+
+        tools -.->|executes| cypher
+        tools --> traversal
+        resources --> app
+        tools --> app
+    end
+
+    db --> resources
+    db --> tools
+```
+
+## Challenges we ran into
+
+The main challenges are the following:
+1. Getting started with the go-sdk for relatedb as needing the CGO, the C headers and installation in a development environment. Solved with making the workspace as a `devcontainer`. Similarly faced with packaging and publishing reproducible docker images, also solved with the similar `Containerfile`. 
+2. Connecting Markdown-first bundles to a useful graph without losing the identity of concepts or the meaning of their local links (defining the graph schema to be simple and flexible for increasing OKF Spec changes)
+3. We also needed to support two distinct workflows: serving a temporary,
+in-memory graph to MCP clients and exporting a durable graph for later use.
+4. Keeping agent access grounded in retrievable concepts and source material,
+rather than making the application itself generate answers, was another
+important design constraint.
+
+## Accomplishments that we're proud of
+
+1. **OKF-Relate** is a consumer of the Open Knowledge Format specification, so its purpose extends to all use-cases you can think of related with working with this specification ([some are here](https://github.com/wagnerjt/okf-relate/blob/main/docs/relate.md#use-cases--workflows)). 
+2. The MCP functionality to allow easy markdown to knowledge base for anyone to easily create, update, and share their knowledge and with fast retrieval.  
+3. The MCP App adds to the OKF workflows for people for inspection and deeper analysis of their bundles that are not yet in the MCP tools. 
+4. Converting the RelateDB v1.5.0 `docs/` into a compliant OKF bundle for an example in the repo as a Software Factory use case. 
+5. Building this as a standalone CLI allows the export feature to be used to package the single `.rl` graph to retain on the `relate` CLI and ecosystem.
+
+## What we learned
+
+1. The `relatedb` embedded graph engine sdk and utility to easily make additional graph-backed workflows available without requiring a separate database service. 
+2. Rust-backed libraries + CGO bridge and how to create workspaces
+3. MCP App creation and extension development
+
+
+## What's next for OKF-Relate
+
+Next, we want to make releases easier to install across supported platforms,
+including packaging the matching Relate native libraries with multi-architecture
+CLI builds. We also plan to expand the example workflows and continue improving
+how users explore and query their own OKF bundles. Contribute as much of the workflows and MCP App back to the OKF-go repository.
 
 ## Use Cases & Workflows
 
@@ -73,7 +147,7 @@ required `relate` topic, provide the demo, and state which tools were used.
 The repository is licensed under Apache-2.0. Do not include real credentials
 or sensitive/regulated data in an entry; the included bundles are examples.
 
-## Relate product context
+## RelateDB product context
 
 Relate is an embedded graph database; it runs in the application process,
 with the graph held in memory and durable commits written to its store. This

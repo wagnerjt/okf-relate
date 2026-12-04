@@ -13,8 +13,7 @@
 
 ![mcp-app](docs/assets/mcp-app.png)
 
-**okf-relate** is a cli command that turns an [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/) knowledge bundle into a
-RelateDB graph that agents and developers can explore through MCP or package as a single `.rl` database file. It comes packaged as a docker container and serving a MCP App.
+**okf-relate** is a cli command that turns an [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format/) knowledge bundle into an in-memory RelateDB graph that agents and developers can explore through MCP or package as a single `.rl` database file. It comes packaged as a docker container and can serve your knowledge or explore as a MCP App.
 
 It does not generate an answer or call an LLM itself. MCP clients use the
 graph-backed resources and tools to retrieve bundle concepts, follow links,
@@ -51,8 +50,8 @@ Refer to the [additional use cases](docs/relate.md#the-problem-and-this-projects
 
 | Workflow    | Use it when                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **MCP**     | An agent needs live access to concepts and graph-assembled context. MCP builds a temporary in-memory graph and is not backed by an exported `.rl` file. |
 | **Export**  | Another RelateDB process or client needs a durable `.rl` graph.                                                                                         |
+| **MCP**     | An agent needs live access to concepts and graph-assembled context. MCP builds a temporary in-memory graph and is not backed by an exported `.rl` file. |
 | **MCP App** | A user wants to explore concepts, links, facets, and attested computations visually.                                                                    |
 
 ## Experiment
@@ -139,11 +138,11 @@ Neo4j graph.
 
 The same commands work with these included bundles:
 
-| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use Case                      | Graph Stats                 |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | --------------------------- |
-| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple Wiki-as-a-file         | 5 nodes, 11 relationships   |
-| [`docs/`](docs/index.md)                                                             | This project's `okf-relate` documentation, guides, and references defined as an OKF bundle.                                                                                                                                                                                                                        | Product Documentation Serving | 24 nodes, 84 relationships  |
-| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review/planning material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software Factory              | 868 nodes, 4k relationships |
+| Bundle                                                                               | What it contains                                                                                                                                                                                                                                                                                                   | Use Case                      | Graph Stats                 | RelateDB Exported Location |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | --------------------------- | --- | 
+| [`testdata/bundles/sample/`](testdata/bundles/sample/index.md)                       | A compact sample merchandise-store catalog.                                                                                                                                                                                                                                                                        | Simple Wiki-as-a-file         | 5 nodes, 11 relationships   | [Graph](./graph/sample-bundle.rl)
+| [`docs/`](docs/index.md)                                                             | This project's `okf-relate` documentation, guides, and references defined as an OKF bundle.                                                                                                                                                                                                                        | Product Documentation Serving | 24 nodes, 84 relationships | [Graph](./graph/okf-relate-docs.rl)  |
+| [`testdata/bundles/relatedb-okf-docs/`](testdata/bundles/relatedb-okf-docs/index.md) | Relate's v1.5.0 documentation corpus, useful for exploring a software-factory knowledge graph of specifications, ADRs, and engineering design and review/planning material. It was pulled from the [official Relate v1.5.0 source](https://github.com/relatedb/relate/tree/v1.5.0) and converted to an OKF bundle. | Software Factory              | 868 nodes, 4k relationships | [Graph](./graph/relatedb-software.rl) |
 
 ### The docker compose commands
 
